@@ -26,6 +26,20 @@ int main(void)
           "sidebar orders interviews before the Evidence Board");
     action(A_INVESTIGATE);
     CHECK(view==V_SUSPECTS && person() && person()->id==1,"investigation starts with Alex's interview");
+    CHECK(wcscmp(first_interview_title(),L"Interview Alex")==0 &&
+          wcscmp(first_record_action(),L"EXAMINE THE ENTRY LOG")==0,"After Hours retains its opening labels");
+    /* A temporary case fixture proves the UI derives its name from case data. */
+    TleCaseInfo alternate=tle_after_hours;
+    TleCaseContent alternate_content=*alternate.content;
+    TleSuspect alternate_suspects[3];
+    memcpy(alternate_suspects,alternate_content.suspects,sizeof(alternate_suspects));
+    alternate_suspects[0].name="Felix Ramos";
+    alternate_content.suspects=alternate_suspects;alternate.content=&alternate_content;
+    game.active_case=&alternate;
+    CHECK(wcscmp(first_interview_title(),L"Interview Felix")==0 &&
+          wcscmp(first_record_action(),L"EXAMINE THE FIRST RECORD")==0 &&
+          wcscmp(current_objective(),L"Finish the initial interview.")==0,"other guided cases use their own opening labels");
+    game.active_case=&tle_after_hours;
     InterviewChoice options[4];
     CHECK(interview_choices(person(),0,options,4)==2 && options[0].action==A_QUESTION_BASE && options[1].action==A_QUESTION_BASE+1,
           "first interview exposes exactly two questions");
@@ -125,6 +139,14 @@ int main(void)
           "Jamie alibi opens Jamie's follow-up");
     CHECK(game.link_count==4,"revisiting and interviewing preserve all saved pairs");
     CHECK(can_accuse(),"three later accounts and distinct records enable accusation");
+    /* A guided non-tutorial case may use identity evidence as part of exploration. */
+    game.active_case=&alternate;
+    TleLink saved_later=game.links[1];
+    game.links[1].claim_id=105;game.links[1].evidence_id=205;
+    CHECK(can_accuse(),"other guided cases count identity findings under their actual speaker");
+    game.links[1].evidence_id=game.links[2].evidence_id;
+    CHECK(!can_accuse(),"other guided cases also require distinct expanded records");
+    game.links[1]=saved_later;game.active_case=&tle_after_hours;
     TleLink original=game.links[3];
     game.links[3].evidence_id=game.links[2].evidence_id;
     CHECK(!can_accuse(),"repeated record cannot fulfill exploration threshold");

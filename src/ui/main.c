@@ -183,27 +183,28 @@ static int32_t claim_speaker(const TleClaimCard *claim_card){
 static int can_accuse(void){
  const TleCaseContent *c=content();
  if(!c || intro_active() || game.link_count<TLE_MIN_ARGUMENT_LINKS)return 0;
- if(game.active_case!=&tle_after_hours)return 1;
+ if(!c->guide)return 1;
  size_t covered=0,records=0;
  int32_t seen_evidence[TLE_MAX_LINKS];
  for(size_t i=0;i<c->suspect_count;i++){
   for(size_t j=0;j<game.link_count;j++){
    const TleClaimCard *cl=tle_case_claim(game.active_case,game.links[j].claim_id,game.reveal_unlocked);
-   if(cl && cl->reveal_only && cl->record.kind!=TLE_IDENTITY && claim_speaker(cl)==c->suspects[i].id){covered++;break;}
+   if(cl && cl->reveal_only && (game.active_case!=&tle_after_hours || cl->record.kind!=TLE_IDENTITY) && claim_speaker(cl)==c->suspects[i].id){covered++;break;}
   }
  }
  for(size_t i=0;i<game.link_count;i++){
   const TleClaimCard *cl=tle_case_claim(game.active_case,game.links[i].claim_id,game.reveal_unlocked);
   const TleEvidenceCard *ev=tle_case_evidence(game.active_case,game.links[i].evidence_id,game.reveal_unlocked);
-  if(!cl || !cl->reveal_only || cl->record.kind==TLE_IDENTITY || !ev || !ev->reveal_only)continue;
+  if(!cl || !cl->reveal_only || (game.active_case==&tle_after_hours && cl->record.kind==TLE_IDENTITY) || !ev || !ev->reveal_only)continue;
   size_t j=0;while(j<records && seen_evidence[j]!=ev->record.id)j++;
   if(j==records)seen_evidence[records++]=ev->record.id;
  }
- return covered==c->suspect_count && records>=3;
+ return covered==c->suspect_count && records>=c->suspect_count;
 }
 static const char *accusation_readiness_hint(void){
  if(intro_active())return "Follow the first lead before preparing an accusation.";
  if(game.active_case==&tle_after_hours)return "Test each suspect's later account of that evening. Use at least three different records from the expanded file.";
+ if(content() && content()->guide)return "Test each suspect's later account with distinct records from the expanded file.";
  return "Create at least two evidence links before preparing an accusation.";
 }
 static const wchar_t *outcome_heading(TleOutcome outcome){
@@ -215,7 +216,18 @@ static const wchar_t *open_case_guidance(void){
 static int32_t first_suspect_id(void){
  const TleCaseContent *c=content();
  const TleClaimCard *first=c && c->guide?tle_case_claim(game.active_case,c->guide->first_claim_id,0):NULL;
- return first?first->record.person_id:0;
+ return first?claim_speaker(first):0;
+}
+static const wchar_t *first_interview_title(void){
+ static wchar_t title_text[128];
+ const TleSuspect *p=tle_case_suspect(game.active_case,first_suspect_id());
+ wchar_t name[80];wcsncpy(name,p?wide(p->name):L"the suspect",79);name[79]=0;
+ if(p){wchar_t *space=wcschr(name,L' ');if(space)*space=0;}
+ swprintf(title_text,128,L"Interview %ls",name);
+ return title_text;
+}
+static const wchar_t *first_record_action(void){
+ return game.active_case==&tle_after_hours?L"EXAMINE THE ENTRY LOG":L"EXAMINE THE FIRST RECORD";
 }
 static int first_account_collected(void){
  const TleCaseContent *c=content();
@@ -260,7 +272,12 @@ static void notice(const char *message){
 static const wchar_t *current_objective(void){
  const TleCaseContent *c=content();
  if(!c || !c->guide)return L"Examine accounts and compare them with the records.";
- if(game.active_case!=&tle_after_hours)return wide(intro_active()?c->guide->first_objective:c->guide->next_objective);
+ if(game.active_case!=&tle_after_hours && intro_active()){
+  if(!initial_interview_complete())return L"Finish the initial interview.";
+  if(intro_review_needed)return L"Recheck the first record and your interpretation.";
+  if(link_step==LINK_SAVED && last_saved_valid)return L"Ask the suspect about your finding.";
+  return wide(c->guide->first_objective);
+ }
  if(intro_active()){
   if(!initial_interview_complete())return L"Finish both of Alex's initial questions.";
   if(intro_review_needed)return L"Recheck the time in the entry log.";
@@ -269,6 +286,7 @@ static const wchar_t *current_objective(void){
  }
  if(game.report_ready && game.report.outcome==TLE_CORRECT_STRONG)return L"Your investigation is complete.";
  if(can_accuse())return L"Review your findings. Prepare your accusation when ready.";
+ if(game.active_case!=&tle_after_hours)return wide(c->guide->next_objective);
  if(view==V_SUSPECTS && next_unasked_question(person())>=0)return L"Finish the current interview, or compare an account.";
  if(next_unheard_suspect())return L"Ask each suspect where they were that evening.";
  return L"Check each suspect's later account with different records.";
@@ -280,13 +298,15 @@ static const wchar_t *act_name(void){
 }
 static const wchar_t *hint_message(void){
  if(view==V_SUSPECTS){
-  if(intro_active())return L"Ask both initial questions. The first gives you a statement; the second gives you context. Then examine the entry log, save a comparison and ask Alex about the finding.";
+  if(intro_active())return game.active_case==&tle_after_hours?
+   L"Ask both initial questions. The first gives you a statement; the second gives you context. Then examine the entry log, save a comparison and ask Alex about the finding.":
+   L"Finish the initial questions. Examine the first record, save a comparison, then ask the suspect about your finding.";
   return L"Finish the regular questions to understand the account. Compare collected statements with records. Follow-up questions concern findings you have saved.";
  }
  if(view==V_ANALYSIS){
   if(link_step==LINK_EVIDENCE)return L"Choose one record and read it first. When you are ready, compare it with one collected statement.";
   if(link_step==LINK_COMPARE)return L"Supports means the record agrees with the statement.\n\nContradicts means the record conflicts with the statement.\n\nInconclusive means the record does not give enough information either way.";
-  return intro_active()?L"Question Alex about this finding before moving on.":L"Use the finding to question a suspect, or save it and continue building your argument.";
+  return intro_active()?L"Question the suspect about this finding before moving on.":L"Use the finding to question a suspect, or save it and continue building your argument.";
  }
  if(view==V_ACCUSATION)return wide(accusation_readiness_hint());
  return current_objective();
@@ -565,7 +585,7 @@ static void workspace(int active,const wchar_t*eyebrow,const wchar_t*heading,con
 /* ------------ Main menu / folder / memorandum ------------ */
 static void draw_home(void){
   rect(0,0,W,H,C_BG,0);rect(0,0,728,H,C_TOP,0);rect(727,0,2,H,C_GOLD,0);
-  label(92,158,520,L"A DESKTOP MURDER MYSTERY");
+  label(92,158,520,L"A DESKTOP DETECTIVE GAME");
   serif(85,235,570,115,L"THE LAST",88,C_WHITE);
   serif(85,339,560,115,L"ENTRY",99,C_WHITE);
   body(96,493,560,40,L"Some records should never have been found.",23,C_GOLD);
@@ -756,7 +776,7 @@ static void draw_analysis(void){
   const TleSuspect *speaker=saved_c?tle_case_suspect(game.active_case,claim_speaker(saved_c)):NULL;
   wchar_t next[128];swprintf(next,128,L"ASK %ls A FOLLOW-UP",speaker?wide(speaker->name):L"THE SUSPECT");
   for(wchar_t *ch=next;*ch;ch++)*ch=(wchar_t)towupper((wint_t)*ch);
-  body(329,571,1056,78,intro_review_needed?L"Recheck the time in the record and your interpretation before continuing.":intro_active()?L"Now ask Alex to explain the record. His response may lead to new information.":
+  body(329,571,1056,78,intro_review_needed?L"Recheck the record and your interpretation before continuing.":intro_active()?L"Ask the suspect to explain the record. The response may lead to new information.":
        L"Discuss this record with the suspect, or keep investigating. Your finding is not a verdict.",19,C_WHITE);
   if(intro_review_needed)button(1050,803,359,52,L"RECHECK FINDING",A_REVISE_SAVED,1);
   else{
@@ -767,8 +787,8 @@ static void draw_analysis(void){
 }
 static void draw_legacy_suspects(void){
  const TleCaseContent *c=content();const TleSuspect *p=person();
- workspace(3,L"CASE FILE / INTERVIEWS",intro_active()?L"Interview Alex":L"Suspect Interviews",
-  intro_active()?L"Start with what Alex told the investigators.":L"Choose a person, read their account, and check it against the records.");
+ workspace(3,L"CASE FILE / INTERVIEWS",intro_active()?first_interview_title():L"Suspect Interviews",
+  intro_active()?L"Start with the first account given to the investigators.":L"Choose a person, read their account, and check it against the records.");
  card(305,270,375,490,L"PERSON OF INTEREST");
  draw_portrait(418,343,147,160,p);
  title(328,526,331,p?wide(p->name):L"Select a suspect",26);
@@ -794,13 +814,13 @@ static void draw_legacy_suspects(void){
  }
  if(intro_active()){
   line(730,594,649,C_EDGE);label(728,616,632,L"YOUR NEXT STEP");
-  body(729,653,640,70,L"A statement is what someone says happened. A record can help you check it. Look at the entry log next.",17,C_WHITE);
+  body(729,653,640,70,L"A statement is what someone says happened. A record can help you check it. Examine the first record next.",17,C_WHITE);
  }else{
   const TleDialogue *d=p?tle_case_dialogue(game.active_case,p->id):NULL;
   if(d)button(305,803,310,52,L"READ INTERVIEW NOTES",A_RESPONSE,0);
   if(!p)body(729,390,642,120,L"Select a suspect on the left to read their account. Then check that account against the records.",19,C_MUTED);
  }
- if(p)button(1030,803,379,52,intro_active()?L"EXAMINE THE ENTRY LOG":L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,1);
+ if(p)button(1030,803,379,52,intro_active()?first_record_action():L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,1);
  else toolbar_button(1030,803,379,L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,0);
 }
 static void draw_suspects(void){
@@ -808,8 +828,8 @@ static void draw_suspects(void){
  if(!c->question_count){draw_legacy_suspects();return;}
  const TleInterviewQuestion *q=active_question>=0 && question_available((size_t)active_question) && p &&
   c->questions[active_question].dialogue.suspect_id==p->id?&c->questions[active_question]:NULL;
- workspace(3,L"CASE FILE / INTERVIEWS",intro_active()?L"Interview Alex":L"Suspect Interviews",
-  intro_active()?L"Complete both initial questions, then compare the account with the entry log.":L"Ask regular questions first. Saved findings unlock evidence-based follow-ups.");
+ workspace(3,L"CASE FILE / INTERVIEWS",intro_active()?first_interview_title():L"Suspect Interviews",
+  intro_active()?L"Complete the initial questions, then compare the account with the first record.":L"Ask regular questions first. Saved findings unlock evidence-based follow-ups.");
  card(305,270,376,490,L"PERSON OF INTEREST");
  draw_portrait(329,342,328,196,p);
  title(329,554,328,p?wide(p->name):L"Select a suspect",26);
@@ -862,7 +882,7 @@ static void draw_suspects(void){
  }else if(can_accuse()){
   button(305,803,345,52,L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,0);
   button(1010,803,399,52,L"REVIEW MY FINDINGS",A_MANAGE,1);
- }else if(has_account)button(1050,803,359,52,intro_active()?(link_step==LINK_SAVED?L"RETURN TO SAVED FINDING":L"EXAMINE THE ENTRY LOG"):L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,1);
+ }else if(has_account)button(1050,803,359,52,intro_active()?(link_step==LINK_SAVED?L"RETURN TO SAVED FINDING":first_record_action()):L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,1);
  else if(p)toolbar_button(1010,805,399,L"ASK A QUESTION FIRST",A_COMPARE_ACCOUNT,0);
  else body(1010,807,399,40,L"Choose a person to start.",17,C_MUTED);
 }
@@ -1131,7 +1151,7 @@ static void change_view(enum View next){
  }
  if((next==V_ANALYSIS || next==V_LINKS) && content() && !initial_interview_complete()){
   for(size_t i=0;i<content()->suspect_count;i++)if(content()->suspects[i].id==first_suspect_id())suspect=(int)i;
-  notice("Finish both initial questions before examining records.");next=V_SUSPECTS;
+  notice("Finish the initial interview before examining records.");next=V_SUSPECTS;
  }
  if(next>=V_BRIEF && next<=V_REPORT && !content())next=V_CASES;
  if((next==V_LINKS || next==V_ENDING) && !content())next=V_CASES;
@@ -1213,7 +1233,7 @@ static int32_t followup_person_id(void){
  const TleCaseContent *c=content();
  if(!c || !c->reveal || !c->reveal->required_count)return 0;
  const TleClaimCard *cl=tle_case_claim(game.active_case,c->reveal->required_links[0].claim_id,game.reveal_unlocked);
- return cl?cl->record.person_id:0;
+ return cl?claim_speaker(cl):0;
 }
 static void request_followup(void){
  if(!initial_interview_complete()){change_view(V_ANALYSIS);return;}
@@ -1237,7 +1257,7 @@ static void ask_saved_link(void){
   const TleRequiredLink *required=&c->reveal->required_links[i];
   if(last_saved_link.claim_id==required->claim_id && last_saved_link.evidence_id==required->evidence_id){
    if(intro_active()){
-    if(last_saved_link.interpretation!=required->interpretation){intro_review_needed=1;notice("Read the statement and the time in the log again. Do they agree?");return;}
+    if(last_saved_link.interpretation!=required->interpretation){intro_review_needed=1;notice("Read the statement and the record again. Do they agree?");return;}
     request_followup();return;
    }
    if(c->reveal && game.reveal_unlocked){
@@ -1297,7 +1317,7 @@ static void action(int a){
   int i=a-A_SUSPECT_BASE;
   if(content() && (size_t)i<content()->suspect_count){
    if(intro_active() && content()->suspects[i].id!=first_suspect_id()){
-    notice("Finish Alex's first interview and follow-up before meeting the others.");return;
+    notice("Finish the initial interview and follow-up before meeting the others.");return;
    }
    if(suspect!=i){active_question=-1;interview_page=0;}
    suspect=i;notice("");
@@ -1382,7 +1402,7 @@ static void action(int a){
  case A_RETRY:wizard_reset();notice("Review your findings or test another statement before submitting again.");change_view(V_ANALYSIS);break;
  case A_RESPONSE:
   if(!person())break;
-  if(person()->id==followup_person_id() && intro_active()){notice("Read the entry log and save a comparison before the follow-up.");break;}
+  if(person()->id==followup_person_id() && intro_active()){notice("Read the first record and save a comparison before the follow-up.");break;}
   if(intro_active()){
    notice("Complete the first lead before opening the other interviews.");break;
   }
