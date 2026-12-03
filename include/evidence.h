@@ -52,10 +52,10 @@ _Static_assert(offsetof(TleEvidence, observed_identity) == 24, "Evidence offset 
 #define TLE_CDECL
 #endif
 
-/* Starter NASM entry point returns TLE_PENDING until the owner implements it. */
+/* Production evidence classification uses the real NASM routine. */
 int32_t TLE_CDECL tle_evaluate_link_asm(const TleClaim *claim,
                                       const TleEvidence *evidence);
-/* Returns 1 if correct, 0 if incorrect/invalid, -1 while stubbed. */
+/* Returns 1 if correct, 0 if incorrect/invalid. */
 int32_t TLE_CDECL tle_interpretation_matches_asm(int32_t computed, int32_t chosen);
 int32_t tle_evaluate_link_reference(const TleClaim *claim,
                                     const TleEvidence *evidence);

@@ -53,7 +53,7 @@ int main(void)
     tle_game_init(&game);
     check(game.screen == TLE_MENU && game.link_count == 0, "initial state");
     check(!tle_game_select_case(&game, 99), "out-of-range case");
-    check(tle_game_select_case(&game, 0), "select first case");
+    check(tle_game_select_case(&game, 1), "select metadata-only case");
     check(tle_game_put_link(&game, (TleLink){1,1,TLE_CONTRADICTS}), "add link");
     check(tle_game_put_link(&game, (TleLink){1,1,TLE_SUPPORTS}) &&
           game.link_count == 1 && game.links[0].interpretation == TLE_SUPPORTS,
@@ -62,7 +62,7 @@ int main(void)
     check(tle_game_remove_link(&game, 0) && game.links[0].claim_id == 2, "remove and compact links");
     check(!tle_game_remove_link(&game, 8), "reject invalid removal");
     check(!tle_game_put_link(&game, (TleLink){0,1,TLE_SUPPORTS}), "reject invalid IDs");
-    tle_game_select_case(&game, 1);
+    tle_game_select_case(&game, 2);
     check(game.link_count == 0 && !game.reveal_unlocked && !game.report_ready,
           "case switch resets investigation");
     {
@@ -75,7 +75,7 @@ int main(void)
     check(!tle_game_put_link(&game, (TleLink){99,99,TLE_SUPPORTS}), "capacity enforced");
     check(tle_game_put_link(&game, (TleLink){1,1,TLE_CONTRADICTS}), "revision at full capacity");
     check(!tle_report_save(&game, NULL, error, sizeof(error)) && strlen(error)>0,
-          "report stub reports pending");
+          "unfinished report is rejected");
     printf("\n%d failure(s). C reference/state checks only.\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

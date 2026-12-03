@@ -1,0 +1,261 @@
+/* Windows integration check of the Figma shell's actions and numeric selections.
+   Include the actual shell so this checks its adapters, not a duplicate model. */
+#define WinMain tle_shell_WinMain
+#include "../src/ui/main.c"
+#undef WinMain
+#include <string.h>
+static int failures;
+#define CHECK(condition,label) do { \
+    if (!(condition)) { printf("FAIL %s\n",label);++failures; } \
+    else { printf("PASS %s\n",label); } \
+} while (0)
+int main(void)
+{
+    hwnd=CreateWindowExW(0,L"STATIC",L"TLE UI flow check",WS_POPUP,
+                         0,0,1,1,NULL,NULL,GetModuleHandleW(NULL),NULL);
+    if(!hwnd){fprintf(stderr,"Could not create hidden test window.\n");return 1;}
+    tle_game_init(&game);
+    action(A_CASE_BASE);
+    CHECK(view==V_BRIEF && game.active_case==&tle_after_hours,"case action opens briefing");
+    CHECK(claim_count()==0 && evidence_count()==1,"opening holds the first statement until the question is asked");
+    action(A_ANALYSIS);
+    CHECK(view==V_SUSPECTS && game.screen==TLE_INVESTIGATION,"board directs new players to the first interview");
+    CHECK(sizeof(nav_names)/sizeof(nav_names[0])==5 &&
+          wcscmp(nav_names[1],L"Suspect Interviews")==0 && nav_actions[1]==A_SUSPECTS &&
+          wcscmp(nav_names[2],L"Evidence Board")==0 && nav_actions[2]==A_ANALYSIS,
+          "sidebar orders interviews before the Evidence Board");
+    action(A_INVESTIGATE);
+    CHECK(view==V_SUSPECTS && person() && person()->id==1,"investigation starts with Alex's interview");
+    InterviewChoice options[4];
+    CHECK(interview_choices(person(),0,options,4)==2 && options[0].action==A_QUESTION_BASE && options[1].action==A_QUESTION_BASE+1,
+          "first interview exposes exactly two questions");
+    action(A_QUESTION_BASE+3);
+    CHECK(claim_count()==0,"later questions cannot be asked during the first lead");
+    size_t question_total=0;
+    CHECK(interview_progress(person(),&question_total)==0 && question_total==2 && next_unasked_question(person())==0,
+          "initial progress starts at zero of two and points to the first question");
+    action(A_QUESTION_BASE);
+    CHECK(question_answered(0) && claim_count()==1 && claim_at(0)->record.id==101,"asking the first question collects the statement");
+    CHECK(interview_progress(person(),&question_total)==1 && question_total==2 && next_unasked_question(person())==1 && !initial_interview_complete(),
+          "first answer advances to the second question instead of comparison");
+    action(A_QUESTION_BASE);
+    CHECK(interview_progress(person(),&question_total)==1,"re-reading the first answer does not complete the interview");
+    action(A_COMPARE_ACCOUNT);
+    CHECK(view==V_SUSPECTS && !wizard_can_advance(),"comparison cannot skip the second question");
+    action(A_ANALYSIS);
+    CHECK(view==V_SUSPECTS && person()->id==1,"Evidence Board navigation cannot bypass the initial interview");
+    action(A_NEW_LINK);action(A_MANAGE);action(A_ACCUSATION);action(A_MEET_OTHERS);
+    CHECK(view==V_SUSPECTS && person()->id==1 && !game.reveal_unlocked,"other navigation cannot bypass the unfinished initial interview");
+    action(A_QUESTION_BASE+1);
+    CHECK(question_answered(1) && claim_count()==1 && initial_interview_complete(),"second question records context and completes the interview without inventing a statement");
+    CHECK(interview_progress(person(),&question_total)==2 && next_unasked_question(person())==-1,"both regular questions are complete");
+    action(A_COMPARE_ACCOUNT);
+    CHECK(view==V_ANALYSIS && statement_chosen && claim_at((size_t)claim)->record.id==101,"comparison opens with the correct statement even after a context-only answer");
+    change_view(V_ARCHIVE);
+    CHECK(view==V_ANALYSIS,"legacy archive navigation resolves to the same board");
+    action(A_SUSPECT_BASE+1);
+    CHECK(person() && person()->id==1,"other interviews wait until the first lead is complete");
+    CHECK(link_step==LINK_EVIDENCE && !wizard_next(),"wizard waits for an explicit evidence choice");
+    action(A_ACCUSATION);
+    CHECK(view==V_ANALYSIS && board_notice[0],"early accusation redirects to the first lead inline");
+    request_followup();
+    CHECK(!game.reveal_unlocked && view==V_ANALYSIS && board_notice[0],"premature follow-up stays on the board with inline guidance");
+    action(A_EVIDENCE_BASE);action(A_WIZARD_NEXT);
+    CHECK(link_step==LINK_COMPARE && !wizard_save(),"comparison is the second step; interpretation is still required");
+    action(A_WIZARD_BACK);
+    CHECK(link_step==LINK_EVIDENCE && evidence_chosen,"Back preserves selected evidence");
+    action(A_WIZARD_NEXT);action(A_INVESTIGATE);action(A_ANALYSIS);
+    CHECK(link_step==LINK_COMPARE && evidence_chosen && statement_chosen,"sidebar preserves the comparison draft");
+    action(A_INTERPRET_BASE+TLE_SUPPORTS);
+    CHECK(game.link_count==0,"choosing an interpretation does not save prematurely");
+    action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_ANALYSIS && intro_review_needed && !game.reveal_unlocked,"first comparison gives a revision path without revealing new records");
+    action(A_REVISE_SAVED);
+    CHECK(link_step==LINK_COMPARE && !interpretation_chosen && evidence_chosen && statement_chosen,"revision keeps the record and statement but asks for a new interpretation");
+    action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);
+    CHECK(link_step==LINK_SAVED && last_saved_valid && game.link_count==1,"Save files exactly one finding directly from comparison");
+    CHECK(game.links[0].claim_id==101 && game.links[0].evidence_id==201,"visible rows resolve to record IDs");
+    action(A_ASK);
+    CHECK(view==V_RESPONSE && game.reveal_unlocked,"follow-up uses the evidence evaluator");
+    CHECK(claim_count()==2 && evidence_count()==5 && claim_discovered(103),"follow-up collects Alex's later account; other accounts await interviews");
+    CHECK(!can_accuse(),"one saved link does not enable final accusation");
+    action(A_MEET_OTHERS);
+    CHECK(view==V_SUSPECTS && !person(),"first follow-up invites the player to select any suspect");
+    action(A_SUSPECT_BASE+2);action(A_QUESTION_BASE+5);
+    CHECK(claim_discovered(104) && claim_count()==3,"Jamie has a distinct question and collected account");
+    CHECK(next_unasked_question(person())==6,"Jamie's second regular question remains available");
+    action(A_QUESTION_BASE+6);
+    CHECK(next_unasked_question(person())==-1 && claim_count()==3,"Jamie's context answer completes her regular interview");
+    action(A_COMPARE_ACCOUNT);action(A_EVIDENCE_BASE+3);action(A_WIZARD_NEXT);
+    CHECK(claim_at((size_t)claim)->record.id==104,"comparison starts with the interview's selected statement");
+    action(A_SUSPECTS);action(A_SUSPECT_BASE+1);action(A_QUESTION_BASE+3);
+    CHECK(claim_discovered(102) && claim_count()==4 && claim_at((size_t)claim)->record.id==104,"collecting Sam's account preserves a draft despite changing visible indices");
+    action(A_QUESTION_BASE+4);
+    CHECK(claim_count()==5 && claim_discovered(105),"audit account is collected separately");
+    action(A_NEW_LINK);
+    action(A_EVIDENCE_BASE+1);action(A_WIZARD_NEXT);
+    action(A_CLAIM_BASE+1);action(A_INTERPRET_BASE+TLE_SUPPORTS);action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==2 && active_dialogue,
+          "later conversation follows the record rather than grading the interpretation");
+    action(A_SUSPECTS);action(A_SUSPECT_BASE+1);
+    CHECK(interview_choices(person(),0,options,4)==3 && options[2].action==A_TOPIC_BASE,
+          "Sam's saved finding appears after his two questions");
+    action(A_TOPIC_BASE);
+    CHECK(view==V_RESPONSE && dialogue_person_id==2,"saved finding can be discussed again from interviews");
+    action(A_NEW_LINK);action(A_EVIDENCE_BASE+1);action(A_WIZARD_NEXT);
+    action(A_CLAIM_BASE+1);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==2 && !dialogue_is_reveal && active_dialogue,
+          "Sam terminal link opens Sam's evidence-specific response, not Alex's reveal");
+    CHECK(!can_accuse(),"tutorial and one later link do not enable final accusation");
+    action(A_ACCUSATION);
+    CHECK(view==V_ANALYSIS && strstr(board_notice,"each suspect"),"early accusation gives non-spoiler readiness guidance");
+    action(A_NEW_LINK);
+    action(A_EVIDENCE_BASE+2);action(A_WIZARD_NEXT);action(A_CLAIM_BASE+2);action(A_INTERPRET_BASE+TLE_SUPPORTS);
+    action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==1 && !dialogue_is_reveal && active_dialogue,
+          "Alex alibi opens a different follow-up from the introduction");
+    CHECK(!can_accuse(),"two later accounts still require exploration of the third");
+    action(A_SUSPECTS);action(A_SUSPECT_BASE);
+    CHECK(interview_choices(person(),0,options,4)==4 && options[3].action==A_TOPIC_BASE+1,
+          "Alex's three questions and saved follow-up remain accessible");
+    action(A_NEW_LINK);
+    action(A_EVIDENCE_BASE+3);action(A_WIZARD_NEXT);action(A_CLAIM_BASE+3);action(A_INTERPRET_BASE+TLE_SUPPORTS);
+    action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==3 && !dialogue_is_reveal && active_dialogue,
+          "Jamie alibi opens Jamie's follow-up");
+    CHECK(game.link_count==4,"revisiting and interviewing preserve all saved pairs");
+    CHECK(can_accuse(),"three later accounts and distinct records enable accusation");
+    TleLink original=game.links[3];
+    game.links[3].evidence_id=game.links[2].evidence_id;
+    CHECK(!can_accuse(),"repeated record cannot fulfill exploration threshold");
+    game.links[3]=original;
+    game.links[3].interpretation=TLE_CONTRADICTS;
+    CHECK(can_accuse(),"readiness does not grade theories or disclose the answer");
+    game.links[3]=original;
+    CHECK(wcscmp(outcome_heading(TLE_CORRECT_WEAK),outcome_heading(TLE_INCORRECT_SUSPECT))==0 &&
+          wcscmp(outcome_heading(TLE_CORRECT_STRONG),outcome_heading(TLE_CORRECT_WEAK))!=0,
+          "both unsuccessful outcomes have the same public title");
+    action(A_ACCUSATION);
+    CHECK(!person(),"accusation does not preselect the last interviewee");
+    action(A_LINK_BASE+1);action(A_LINK_BASE+2);action(A_LINK_BASE+3);
+    action(A_SUSPECT_BASE);action(A_REPORT);
+    CHECK(view==V_ENDING && game.report.outcome==TLE_INCORRECT_SUSPECT && !(completed_cases&1u),
+          "wrong accusation leaves the case open");
+    CHECK(!closed_subject() && resolved_count()==0,"wrong verdict exposes no final determination or resolved progress");
+    action(A_RETRY);
+    CHECK(view==V_ANALYSIS && game.link_count==4,"retry preserves all evidence links");
+    action(A_ACCUSATION);action(A_SUSPECT_BASE+1);action(A_LINK_BASE+1);action(A_LINK_BASE+2);action(A_REPORT);
+    CHECK(view==V_ENDING && game.report.outcome==TLE_CORRECT_WEAK && !(completed_cases&1u),
+          "weak argument leads to an open case");
+    CHECK(!closed_subject() && resolved_count()==0,"weak verdict exposes no final determination or resolved progress");
+    action(A_RETRY);action(A_ACCUSATION);action(A_SUSPECT_BASE+1);action(A_LINK_BASE+1);action(A_LINK_BASE+2);action(A_LINK_BASE+3);action(A_REPORT);
+    CHECK(view==V_ENDING && game.report_ready,"submit action opens the narrative ending");
+    CHECK(game.report.outcome==TLE_CORRECT_STRONG && (completed_cases&1u),"strong result closes the case");
+    CHECK(closed_subject() && closed_subject()->id==2 && resolved_count()==1,"closed case reveals accepted suspect and updates progress");
+    action(A_OPEN_REPORT);CHECK(view==V_REPORT && stamp_progress==100,"optional report stops stamp animation");
+    action(A_ENDING);CHECK(view==V_ENDING && stamp_progress==100,"report returns to settled conclusion without replaying stamp");
+    action(A_CASES);CHECK(view==V_CASES && (completed_cases&1u),"archive retains case closure in this session");
+    action(A_ANALYSIS);action(A_OPEN_REPORT);
+    CHECK(view==V_REPORT && game.report.selected_count==3,"report navigation opens existing snapshot");
+    /* Revise a link using visible indices; the previous export must be invalidated. */
+    action(A_NEW_LINK);action(A_EVIDENCE_BASE+3);action(A_WIZARD_NEXT);action(A_CLAIM_BASE+3);action(A_INTERPRET_BASE+TLE_CONTRADICTS);
+    CHECK(store_link() && !game.report_ready,"UI revision invalidates old report");
+    for(size_t i=0;i<TLE_MAX_LINKS;i++)selected[i]=0;
+    action(A_LINK_BASE+1);action(A_REMOVE);
+    CHECK(game.link_count==3 && game.links[1].claim_id==103,"removal compacts records and selection state");
+    action(A_NEW_LINK);
+    action(A_EVIDENCE_BASE+4);action(A_WIZARD_NEXT);action(A_CLAIM_BASE+4);action(A_INTERPRET_BASE+TLE_CONTRADICTS);
+    action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==2 && active_dialogue &&
+          strstr(active_dialogue->question,"audit notice"),"identity record routes to Sam, not the subject ID");
+    action(A_NEW_LINK);
+    action(A_EVIDENCE_BASE);action(A_WIZARD_NEXT);action(A_CLAIM_BASE+4);action(A_INTERPRET_BASE+TLE_INSUFFICIENT);
+    action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_SUSPECTS && !dialogue_is_reveal && person() && person()->id==2,"unrelated pair returns to the relevant account without grading the link");
+    uint64_t previous_session=session_id;
+    action(A_CASE_BASE);
+    CHECK(game.link_count==0 && !game.reveal_unlocked && session_id==previous_session+1,"new case resets links and starts timer session");
+    int any=0;for(size_t i=0;i<TLE_MAX_LINKS;i++)any|=selected[i];
+    CHECK(!any && evidence==0 && claim==0,"new case resets UI selections");
+    CHECK(claim_count()==0 && answered_questions==0,"new case clears interview discoveries");
+    action(A_INVESTIGATE);action(A_QUESTION_BASE+1);
+    CHECK(!initial_interview_complete() && next_unasked_question(person())==0 && claim_count()==0,"context-first order still requires the initial account");
+    action(A_QUESTION_BASE);action(A_ANALYSIS);
+    CHECK(view==V_ANALYSIS && statement_chosen && claim_at((size_t)claim)->record.id==101,"sidebar selects the initial account after both questions");
+    action(A_EVIDENCE_BASE);action(A_WIZARD_NEXT);
+    action(A_CLAIM_BASE);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);
+    action(A_MANAGE);action(A_LINK_BASE);action(A_EDIT_LINK);
+    CHECK(view==V_ANALYSIS && link_step==LINK_COMPARE && wizard_ready(),"Edit restores a saved finding into comparison");
+    action(A_SAVE_LINK);
+    CHECK(game.link_count==1,"editing an existing pair does not duplicate it");
+    action(A_NEW_LINK);
+    CHECK(link_step==LINK_EVIDENCE && !evidence_chosen && !statement_chosen && !interpretation_chosen,
+          "Create Another Link clears the draft");
+    CHECK(game.link_count==1 && !wizard_save(),"new unsaved draft does not alter stored links");
+    action(A_MANAGE);action(A_REMOVE);
+    CHECK(game.link_count==0 && !last_saved_valid,"removal cannot leave a stale saved-link confirmation");
+    /* After the tutorial, comparing early remains possible, and the next
+       regular question must remain available when the player returns. */
+    action(A_CASE_BASE);action(A_INVESTIGATE);action(A_QUESTION_BASE);action(A_QUESTION_BASE+1);action(A_COMPARE_ACCOUNT);
+    action(A_EVIDENCE_BASE);action(A_WIZARD_NEXT);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);action(A_ASK);action(A_MEET_OTHERS);
+    action(A_SUSPECT_BASE+2);action(A_QUESTION_BASE+5);action(A_COMPARE_ACCOUNT);
+    CHECK(view==V_ANALYSIS && next_unasked_question(person())==6,"later interviews may compare before the second regular question");
+    action(A_EVIDENCE_BASE+3);action(A_WIZARD_NEXT);action(A_INTERPRET_BASE+TLE_SUPPORTS);action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==3 && next_unasked_question(person())==6,"evidence follow-up does not mark an unanswered regular question complete");
+    action(A_SUSPECTS);
+    CHECK(view==V_SUSPECTS && person()->id==3 && next_unasked_question(person())==6,"returning from a follow-up resumes the same interview");
+    action(A_QUESTION_BASE+6);
+    CHECK(next_unasked_question(person())==-1 && claim_count()==3,"resumed context question completes Jamie's interview without an extra statement");
+    action(A_NEW_LINK);action(A_EVIDENCE_BASE);action(A_WIZARD_NEXT);action(A_CLAIM_BASE);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);
+    action(A_MANAGE);for(size_t i=0;i<TLE_MAX_LINKS;i++)selected[i]=0;
+#ifndef TLE_HOST_UI_ADAPTER
+    /* Rebuilding the hit list must not move focus when toolbar actions enable. */
+    HDC screen=GetDC(hwnd),layout_dc=CreateCompatibleDC(screen);
+    HBITMAP layout_bitmap=CreateCompatibleBitmap(screen,W,H);
+    if(!layout_dc || !layout_bitmap){
+        CHECK(0,"layout test creates an off-screen drawing surface");
+    }else{
+        HGDIOBJ previous_bitmap=SelectObject(layout_dc,layout_bitmap);
+        dc=layout_dc;view=V_LINKS;keyboard_focus=-1;
+        CHECK(store_link(),"layout check has one saved link");
+        selected[0]=0;draw();
+        for(int i=0;i<hit_count;i++)if(hits[i].action==A_LINK_BASE)keyboard_focus=i;
+        action(A_LINK_BASE);draw();
+        CHECK(keyboard_focus>=0 && hits[keyboard_focus].action==A_LINK_BASE,
+              "checkbox keeps focus when heading actions become available");
+        int edit_position=0,remove_position=0;
+        for(int i=0;i<hit_count;i++){
+            if(hits[i].action==A_EDIT_LINK)edit_position=hits[i].bounds.top==158 && hits[i].bounds.left==1005;
+            if(hits[i].action==A_REMOVE)remove_position=hits[i].bounds.top==158 && hits[i].bounds.left==1207;
+        }
+        CHECK(edit_position && remove_position,"edit and remove actions share the heading row");
+        action(A_CASE_BASE);action(A_INVESTIGATE);draw();
+        int first_cta=0,board_hit=0,hint_inline=0;
+        for(int i=0;i<hit_count;i++){
+            if(hits[i].action==A_HINT)hint_inline=hits[i].bounds.top==478 && hits[i].bounds.left==190;
+            if(hits[i].action==A_QUESTION_BASE && hits[i].bounds.top>=803)first_cta=1;
+            if(hits[i].action==A_ANALYSIS || hits[i].action==A_COMPARE_ACCOUNT)board_hit=1;
+        }
+        CHECK(first_cta && !board_hit,"initial layout offers first question and locks comparison");
+        CHECK(hint_inline,"journal hint shares the heading row");
+        action(A_QUESTION_BASE);draw();
+        int next_cta=0;board_hit=0;
+        for(int i=0;i<hit_count;i++){
+            if(hits[i].action==A_QUESTION_BASE+1 && hits[i].bounds.top>=803)next_cta=1;
+            if(hits[i].action==A_ANALYSIS || hits[i].action==A_COMPARE_ACCOUNT)board_hit=1;
+        }
+        CHECK(next_cta && !board_hit,"after first answer the visible primary action asks question two");
+        action(A_QUESTION_BASE+1);draw();
+        int compare_cta=0;
+        for(int i=0;i<hit_count;i++)if(hits[i].action==A_COMPARE_ACCOUNT && hits[i].bounds.top>=803)compare_cta=1;
+        CHECK(compare_cta,"after both answers the primary action opens the comparison");
+        SelectObject(layout_dc,previous_bitmap);
+    }
+    if(layout_bitmap)DeleteObject(layout_bitmap);
+    if(layout_dc)DeleteDC(layout_dc);
+    ReleaseDC(hwnd,screen);
+#endif
+    DestroyWindow(hwnd);
+    printf("%d failure(s). UI-action integration; visual checks are separate.\n",failures);
+    return failures?1:0;
+}
