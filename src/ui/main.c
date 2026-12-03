@@ -11,6 +11,7 @@
 #include <windowsx.h>
 #include <commdlg.h>
 #include <wchar.h>
+#include <wctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "game.h"
@@ -445,6 +446,13 @@ static void status(int x,int y,int w,const wchar_t*s,COLORREF c){
   rect(x,y,w,32,C_PANEL2,9);border(x,y,w,32,c,9);
   text(x+10,y+6,w-20,21,s,12,1,c,DT_LEFT|DT_SINGLELINE);
 }
+static int wrapped_height(const wchar_t *s,int width,int size,int bold){
+ HGDIOBJ previous=SelectObject(dc,font(size,bold,0));
+ RECT measured={0,0,width,0};
+ DrawTextW(dc,s,-1,&measured,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
+ SelectObject(dc,previous);
+ return measured.bottom>measured.top?measured.bottom-measured.top:1;
+}
 static void centered_body(int x,int y,int w,int h,const wchar_t *s,int size,int bold,COLORREF color){
  HGDIOBJ previous=SelectObject(dc,font(size,bold,0));
  RECT measured={0,0,w,0};
@@ -514,19 +522,36 @@ static void workspace(int active,const wchar_t*eyebrow,const wchar_t*heading,con
     int y=170+i*59;
     if(section==i){rect(15,y,234,47,C_PANEL2,8);rect(15,y+8,4,29,C_GOLD,2);}
     int enabled=!(i==2 && !initial_interview_complete()) && !(i==3 && !can_accuse()) && !(i==4 && !game.report_ready);
-    const wchar_t *name=enabled?nav_names[i]:i==2?L"Evidence Board - later":i==3?L"Final Accusation - later":L"Case Report - pending";
-    text(32,y+10,208,28,name,15,section==i,
+    const wchar_t *name=enabled?nav_names[i]:i==2?L"Evidence Board - Locked":i==3?L"Final Accusation - Locked":L"Case Report - Locked";
+    text(32,y+10,208,28,name,enabled?15:14,section==i,
        section==i?C_GOLD:C_MUTED,DT_LEFT|DT_TOP|DT_SINGLELINE);
     if(enabled)add_hit(15,y,234,47,nav_actions[i]);
   }
-  rect(15,467,234,196,C_PANEL,8);border(15,467,234,196,C_EDGE,8);
-  label(27,481,210,L"INVESTIGATION JOURNAL");
-  if(game.active_case==&tle_after_hours)text(27,505,210,34,act_name(),12,1,C_GOLD,DT_WORDBREAK);
-  body(27,533,210,58,current_objective(),14,C_WHITE);
-  wchar_t progress[80];swprintf(progress,80,L"%zu statements / %zu findings",claim_count(),game.link_count);
-  body(27,593,210,22,progress,13,C_MUTED);
-  button(27,619,210,34,L"VIEW HINT",A_HINT,0);
-  if(initial_interview_complete() && (game.link_count || !intro_active()))button(22,676,222,40,L"My Findings",A_MANAGE,0);
+  /* Keep the hint with the journal title and size the card to its content. */
+  const wchar_t *act=game.active_case==&tle_after_hours?act_name():NULL;
+  const wchar_t *objective=current_objective();
+  const int journal_y=467, content_y=518;
+  int act_h=act?wrapped_height(act,210,12,1):0;
+  int objective_y=content_y+(act?act_h+7:0);
+  int objective_h=wrapped_height(objective,210,14,0);
+  /* Preserve the lower sidebar controls at the largest display setting. */
+  int objective_limit=663-objective_y-12-8-24;
+  if(objective_h>objective_limit)objective_h=objective_limit;
+  int progress_y=objective_y+objective_h+8;
+  int journal_bottom=progress_y+24+12;
+  rect(15,journal_y,234,journal_bottom-journal_y,C_PANEL,8);
+  border(15,journal_y,234,journal_bottom-journal_y,C_EDGE,8);
+  text(27,478,157,30,display_size>18?L"JOURNAL":L"INVESTIGATION JOURNAL",12,1,C_GOLD,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+  rect(190,478,47,30,C_PANEL2,6);border(190,478,47,30,C_EDGE,6);
+  text(190,478,47,30,L"HINT",11,1,C_WHITE,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+  add_hit(190,478,47,30,A_HINT);
+  line(27,511,210,C_EDGE);
+  if(act)text(27,content_y,210,act_h,act,12,1,C_GOLD,DT_LEFT|DT_TOP|DT_WORDBREAK);
+  body(27,objective_y,210,objective_h,objective,14,C_WHITE);
+  size_t statements=claim_count(),findings=game.link_count;
+  wchar_t progress[80];swprintf(progress,80,L"%zu statement%ls / %zu finding%ls",statements,statements==1?L"":L"s",findings,findings==1?L"":L"s");
+  body(27,progress_y,210,24,progress,13,C_MUTED);
+  if(initial_interview_complete() && (game.link_count || !intro_active()))button(22,journal_bottom+13,222,40,L"My Findings",A_MANAGE,0);
   if(!intro_active()){
     label(22,732,222,L"INVESTIGATOR TOOLS");
     button(22,758,106,34,L"Search",A_SEARCH,0);
@@ -730,6 +755,7 @@ static void draw_analysis(void){
   }
   const TleSuspect *speaker=saved_c?tle_case_suspect(game.active_case,claim_speaker(saved_c)):NULL;
   wchar_t next[128];swprintf(next,128,L"ASK %ls A FOLLOW-UP",speaker?wide(speaker->name):L"THE SUSPECT");
+  for(wchar_t *ch=next;*ch;ch++)*ch=(wchar_t)towupper((wint_t)*ch);
   body(329,571,1056,78,intro_review_needed?L"Recheck the time in the record and your interpretation before continuing.":intro_active()?L"Now ask Alex to explain the record. His response may lead to new information.":
        L"Discuss this record with the suspect, or keep investigating. Your finding is not a verdict.",19,C_WHITE);
   if(intro_review_needed)button(1050,803,359,52,L"RECHECK FINDING",A_REVISE_SAVED,1);

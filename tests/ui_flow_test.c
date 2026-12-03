@@ -230,12 +230,14 @@ int main(void)
         }
         CHECK(edit_position && remove_position,"edit and remove actions share the heading row");
         action(A_CASE_BASE);action(A_INVESTIGATE);draw();
-        int first_cta=0,board_hit=0;
+        int first_cta=0,board_hit=0,hint_inline=0;
         for(int i=0;i<hit_count;i++){
+            if(hits[i].action==A_HINT)hint_inline=hits[i].bounds.top==478 && hits[i].bounds.left==190;
             if(hits[i].action==A_QUESTION_BASE && hits[i].bounds.top>=803)first_cta=1;
             if(hits[i].action==A_ANALYSIS || hits[i].action==A_COMPARE_ACCOUNT)board_hit=1;
         }
         CHECK(first_cta && !board_hit,"initial layout offers first question and locks comparison");
+        CHECK(hint_inline,"journal hint shares the heading row");
         action(A_QUESTION_BASE);draw();
         int next_cta=0;board_hit=0;
         for(int i=0;i<hit_count;i++){
