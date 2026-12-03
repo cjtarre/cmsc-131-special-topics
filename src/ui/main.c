@@ -43,9 +43,12 @@ static const COLORREF C_MINT=RGB(147,203,181);
 static const COLORREF C_PAPER=RGB(236,228,212), C_INK=RGB(40,43,42);
 static const COLORREF C_FOLDER=RGB(142,111,68), C_FOLDER_LIGHT=RGB(169,134,83);
 static int high_contrast;
-/* Case 001 assets are loaded once on demand and freed on exit. */
-static HBITMAP portrait_cache[3];
-static int portrait_attempted[3];
+/* Cache by case and person, not just person ID. ID 0 is a UI-only victim slot. */
+#define PORTRAIT_CASE_COUNT 3
+#define PORTRAIT_PERSON_COUNT 4
+#define PORTRAIT_SLOT_COUNT (PORTRAIT_CASE_COUNT * PORTRAIT_PERSON_COUNT)
+static HBITMAP portrait_cache[PORTRAIT_SLOT_COUNT];
+static int portrait_attempted[PORTRAIT_SLOT_COUNT];
 
 enum View { V_HOME,V_FOLDER_CLOSED,V_FOLDER_OPEN,V_MEMO,V_CASES,V_BRIEF,
  V_ARCHIVE,V_ANALYSIS,V_SUSPECTS,V_RESPONSE,V_ACCUSATION,V_REPORT,V_HELP,V_UNAVAILABLE,V_LINKS,V_ENDING };
@@ -406,19 +409,26 @@ static void card(int x,int y,int w,int h,const wchar_t*s){
   line(x+23,y+53,w-46,C_EDGE);
 }
 /* IDs are stable; never infer a portrait from the selected row or verdict. */
+static int portrait_slot(int case_id,int32_t person_id){
+ if(case_id<1 || case_id>PORTRAIT_CASE_COUNT || person_id<0 || person_id>=PORTRAIT_PERSON_COUNT)return -1;
+ return (case_id-1)*PORTRAIT_PERSON_COUNT+(int)person_id;
+}
 static const wchar_t *portrait_path(int case_id,int32_t person_id){
- if(case_id!=1)return NULL;
- switch(person_id){
- case 1:return L"assets/portraits/case001/alex.bmp";
- case 2:return L"assets/portraits/case001/sam.bmp";
- case 3:return L"assets/portraits/case001/jamie.bmp";
- default:return NULL;
- }
+ static const wchar_t *const paths[PORTRAIT_SLOT_COUNT]={
+  L"assets/portraits/case001/elena.bmp",L"assets/portraits/case001/alex.bmp",
+  L"assets/portraits/case001/sam.bmp",L"assets/portraits/case001/jamie.bmp",
+  L"assets/portraits/case002/clara.bmp",L"assets/portraits/case002/felix.bmp",
+  L"assets/portraits/case002/nico.bmp",L"assets/portraits/case002/bea.bmp",
+  L"assets/portraits/case003/isla.bmp",L"assets/portraits/case003/mira.bmp",
+  L"assets/portraits/case003/enzo.bmp",L"assets/portraits/case003/lia.bmp"
+ };
+ int slot=portrait_slot(case_id,person_id);
+ return slot>=0?paths[slot]:NULL;
 }
 static HBITMAP portrait_bitmap(int case_id,int32_t person_id){
  const wchar_t *path=portrait_path(case_id,person_id);
  if(!path)return NULL;
- int slot=(int)person_id-1;
+ int slot=portrait_slot(case_id,person_id);
  if(!portrait_attempted[slot]){
   portrait_attempted[slot]=1;
   portrait_cache[slot]=(HBITMAP)LoadImageW(NULL,path,IMAGE_BITMAP,0,0,LR_LOADFROMFILE|LR_CREATEDIBSECTION);
@@ -453,7 +463,7 @@ static void draw_portrait(int x,int y,int w,int h,const TleSuspect *p){
    }else DeleteDC(source);
   }
  }
- /* Neutral fallback for missing files, later cases and high contrast mode. */
+ /* Neutral fallback for missing files and high contrast mode. */
  int unit=w<h?w:h;
  HBRUSH brush=CreateSolidBrush(color_for(C_MUTED));
  HGDIOBJ old_brush=SelectObject(dc,brush),old_pen=SelectObject(dc,GetStockObject(NULL_PEN));
@@ -1574,7 +1584,7 @@ static LRESULT CALLBACK wndproc(HWND window,UINT msg,WPARAM wp,LPARAM lp){
   return 0;
  case WM_DESTROY:
   KillTimer(window,FOLDER_TIMER);KillTimer(window,STAMP_TIMER);
-  for(int i=0;i<3;i++)if(portrait_cache[i])DeleteObject(portrait_cache[i]);
+  for(int i=0;i<PORTRAIT_SLOT_COUNT;i++)if(portrait_cache[i])DeleteObject(portrait_cache[i]);
   for(int a=0;a<2;a++)for(int b=0;b<2;b++)for(int i=0;i<101;i++)if(fonts[a][b][i])DeleteObject(fonts[a][b][i]);
   PostQuitMessage(0);return 0;
  }

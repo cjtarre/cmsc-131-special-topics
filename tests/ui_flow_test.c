@@ -14,6 +14,24 @@ int main(void)
     hwnd=CreateWindowExW(0,L"STATIC",L"TLE UI flow check",WS_POPUP,
                          0,0,1,1,NULL,NULL,GetModuleHandleW(NULL),NULL);
     if(!hwnd){fprintf(stderr,"Could not create hidden test window.\n");return 1;}
+    const wchar_t *expected_portraits[3][4]={
+        {L"assets/portraits/case001/elena.bmp",L"assets/portraits/case001/alex.bmp",L"assets/portraits/case001/sam.bmp",L"assets/portraits/case001/jamie.bmp"},
+        {L"assets/portraits/case002/clara.bmp",L"assets/portraits/case002/felix.bmp",L"assets/portraits/case002/nico.bmp",L"assets/portraits/case002/bea.bmp"},
+        {L"assets/portraits/case003/isla.bmp",L"assets/portraits/case003/mira.bmp",L"assets/portraits/case003/enzo.bmp",L"assets/portraits/case003/lia.bmp"}
+    };
+    int paths_ok=1,slots_ok=1,seen[PORTRAIT_SLOT_COUNT]={0};
+    for(int c=1;c<=3;c++)for(int p=0;p<4;p++){
+        const wchar_t *path=portrait_path(c,p);
+        int slot=portrait_slot(c,p);
+        if(!path || wcscmp(path,expected_portraits[c-1][p])!=0)paths_ok=0;
+        if(slot<0 || slot>=PORTRAIT_SLOT_COUNT || seen[slot])slots_ok=0;
+        else seen[slot]=1;
+    }
+    CHECK(paths_ok,"all twelve portraits map to their own case and character");
+    CHECK(slots_ok,"portrait cache slots are unique across cases and victims");
+    CHECK(!portrait_path(0,1) && !portrait_path(4,1) && !portrait_path(1,-1) && !portrait_path(1,4),
+          "invalid portrait identifiers have no asset path");
+    CHECK(!portrait_bitmap(4,1) && !portrait_bitmap(1,4),"invalid portrait identifiers cannot load assets");
     tle_game_init(&game);
     action(A_CASE_BASE);
     CHECK(view==V_BRIEF && game.active_case==&tle_after_hours,"case action opens briefing");
