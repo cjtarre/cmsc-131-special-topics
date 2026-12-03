@@ -31,14 +31,26 @@ int main(void)
           "first interview exposes exactly two questions");
     action(A_QUESTION_BASE+3);
     CHECK(claim_count()==0,"later questions cannot be asked during the first lead");
-    action(A_QUESTION_BASE+1);
-    CHECK(question_answered(1) && claim_count()==0,"optional conversation does not invent a statement");
-    action(A_COMPARE_ACCOUNT);
-    CHECK(view==V_SUSPECTS,"cannot skip the initial statement");
+    size_t question_total=0;
+    CHECK(interview_progress(person(),&question_total)==0 && question_total==2 && next_unasked_question(person())==0,
+          "initial progress starts at zero of two and points to the first question");
     action(A_QUESTION_BASE);
     CHECK(question_answered(0) && claim_count()==1 && claim_at(0)->record.id==101,"asking the first question collects the statement");
+    CHECK(interview_progress(person(),&question_total)==1 && question_total==2 && next_unasked_question(person())==1 && !initial_interview_complete(),
+          "first answer advances to the second question instead of comparison");
+    action(A_QUESTION_BASE);
+    CHECK(interview_progress(person(),&question_total)==1,"re-reading the first answer does not complete the interview");
     action(A_COMPARE_ACCOUNT);
-    CHECK(view==V_ANALYSIS && statement_chosen,"first interview opens the board with its statement selected");
+    CHECK(view==V_SUSPECTS && !wizard_can_advance(),"comparison cannot skip the second question");
+    action(A_ANALYSIS);
+    CHECK(view==V_SUSPECTS && person()->id==1,"Evidence Board navigation cannot bypass the initial interview");
+    action(A_NEW_LINK);action(A_MANAGE);action(A_ACCUSATION);action(A_MEET_OTHERS);
+    CHECK(view==V_SUSPECTS && person()->id==1 && !game.reveal_unlocked,"other navigation cannot bypass the unfinished initial interview");
+    action(A_QUESTION_BASE+1);
+    CHECK(question_answered(1) && claim_count()==1 && initial_interview_complete(),"second question records context and completes the interview without inventing a statement");
+    CHECK(interview_progress(person(),&question_total)==2 && next_unasked_question(person())==-1,"both regular questions are complete");
+    action(A_COMPARE_ACCOUNT);
+    CHECK(view==V_ANALYSIS && statement_chosen && claim_at((size_t)claim)->record.id==101,"comparison opens with the correct statement even after a context-only answer");
     change_view(V_ARCHIVE);
     CHECK(view==V_ANALYSIS,"legacy archive navigation resolves to the same board");
     action(A_SUSPECT_BASE+1);
@@ -71,6 +83,9 @@ int main(void)
     CHECK(view==V_SUSPECTS && !person(),"first follow-up invites the player to select any suspect");
     action(A_SUSPECT_BASE+2);action(A_QUESTION_BASE+5);
     CHECK(claim_discovered(104) && claim_count()==3,"Jamie has a distinct question and collected account");
+    CHECK(next_unasked_question(person())==6,"Jamie's second regular question remains available");
+    action(A_QUESTION_BASE+6);
+    CHECK(next_unasked_question(person())==-1 && claim_count()==3,"Jamie's context answer completes her regular interview");
     action(A_COMPARE_ACCOUNT);action(A_EVIDENCE_BASE+3);action(A_WIZARD_NEXT);
     CHECK(claim_at((size_t)claim)->record.id==104,"comparison starts with the interview's selected statement");
     action(A_SUSPECTS);action(A_SUSPECT_BASE+1);action(A_QUESTION_BASE+3);
@@ -163,7 +178,10 @@ int main(void)
     int any=0;for(size_t i=0;i<TLE_MAX_LINKS;i++)any|=selected[i];
     CHECK(!any && evidence==0 && claim==0,"new case resets UI selections");
     CHECK(claim_count()==0 && answered_questions==0,"new case clears interview discoveries");
-    action(A_INVESTIGATE);action(A_QUESTION_BASE);action(A_COMPARE_ACCOUNT);
+    action(A_INVESTIGATE);action(A_QUESTION_BASE+1);
+    CHECK(!initial_interview_complete() && next_unasked_question(person())==0 && claim_count()==0,"context-first order still requires the initial account");
+    action(A_QUESTION_BASE);action(A_ANALYSIS);
+    CHECK(view==V_ANALYSIS && statement_chosen && claim_at((size_t)claim)->record.id==101,"sidebar selects the initial account after both questions");
     action(A_EVIDENCE_BASE);action(A_WIZARD_NEXT);
     action(A_CLAIM_BASE);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);
     action(A_MANAGE);action(A_LINK_BASE);action(A_EDIT_LINK);
@@ -176,6 +194,20 @@ int main(void)
     CHECK(game.link_count==1 && !wizard_save(),"new unsaved draft does not alter stored links");
     action(A_MANAGE);action(A_REMOVE);
     CHECK(game.link_count==0 && !last_saved_valid,"removal cannot leave a stale saved-link confirmation");
+    /* After the tutorial, comparing early remains possible, and the next
+       regular question must remain available when the player returns. */
+    action(A_CASE_BASE);action(A_INVESTIGATE);action(A_QUESTION_BASE);action(A_QUESTION_BASE+1);action(A_COMPARE_ACCOUNT);
+    action(A_EVIDENCE_BASE);action(A_WIZARD_NEXT);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);action(A_ASK);action(A_MEET_OTHERS);
+    action(A_SUSPECT_BASE+2);action(A_QUESTION_BASE+5);action(A_COMPARE_ACCOUNT);
+    CHECK(view==V_ANALYSIS && next_unasked_question(person())==6,"later interviews may compare before the second regular question");
+    action(A_EVIDENCE_BASE+3);action(A_WIZARD_NEXT);action(A_INTERPRET_BASE+TLE_SUPPORTS);action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==3 && next_unasked_question(person())==6,"evidence follow-up does not mark an unanswered regular question complete");
+    action(A_SUSPECTS);
+    CHECK(view==V_SUSPECTS && person()->id==3 && next_unasked_question(person())==6,"returning from a follow-up resumes the same interview");
+    action(A_QUESTION_BASE+6);
+    CHECK(next_unasked_question(person())==-1 && claim_count()==3,"resumed context question completes Jamie's interview without an extra statement");
+    action(A_NEW_LINK);action(A_EVIDENCE_BASE);action(A_WIZARD_NEXT);action(A_CLAIM_BASE);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);
+    action(A_MANAGE);for(size_t i=0;i<TLE_MAX_LINKS;i++)selected[i]=0;
 #ifndef TLE_HOST_UI_ADAPTER
     /* Rebuilding the hit list must not move focus when toolbar actions enable. */
     HDC screen=GetDC(hwnd),layout_dc=CreateCompatibleDC(screen);
@@ -197,6 +229,24 @@ int main(void)
             if(hits[i].action==A_REMOVE)remove_position=hits[i].bounds.top==158 && hits[i].bounds.left==1207;
         }
         CHECK(edit_position && remove_position,"edit and remove actions share the heading row");
+        action(A_CASE_BASE);action(A_INVESTIGATE);draw();
+        int first_cta=0,board_hit=0;
+        for(int i=0;i<hit_count;i++){
+            if(hits[i].action==A_QUESTION_BASE && hits[i].bounds.top>=803)first_cta=1;
+            if(hits[i].action==A_ANALYSIS || hits[i].action==A_COMPARE_ACCOUNT)board_hit=1;
+        }
+        CHECK(first_cta && !board_hit,"initial layout offers first question and locks comparison");
+        action(A_QUESTION_BASE);draw();
+        int next_cta=0;board_hit=0;
+        for(int i=0;i<hit_count;i++){
+            if(hits[i].action==A_QUESTION_BASE+1 && hits[i].bounds.top>=803)next_cta=1;
+            if(hits[i].action==A_ANALYSIS || hits[i].action==A_COMPARE_ACCOUNT)board_hit=1;
+        }
+        CHECK(next_cta && !board_hit,"after first answer the visible primary action asks question two");
+        action(A_QUESTION_BASE+1);draw();
+        int compare_cta=0;
+        for(int i=0;i<hit_count;i++)if(hits[i].action==A_COMPARE_ACCOUNT && hits[i].bounds.top>=803)compare_cta=1;
+        CHECK(compare_cta,"after both answers the primary action opens the comparison");
         SelectObject(layout_dc,previous_bitmap);
     }
     if(layout_bitmap)DeleteObject(layout_bitmap);
