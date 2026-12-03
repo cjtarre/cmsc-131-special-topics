@@ -41,6 +41,46 @@ int main(void)
           "victim roles match the case roster");
     CHECK(!victim_profile(0) && !victim_profile(4),"unknown cases have no victim profile");
     tle_game_init(&game);
+    for(size_t i=1;i<=2;i++){
+        action(A_CASE_BASE+(int)i);
+        const TleCaseInfo *info=tle_case_at(i);
+        const TleCaseStory *s=story_preview();
+        /* Once the analyst activates a case, validate normal routing instead. */
+        if(info && info->content){
+            CHECK(view==V_BRIEF && game.active_case==info && !s && content(),
+                  "ready case uses the production briefing rather than the preview");
+            continue;
+        }
+        CHECK(view==V_BRIEF && game.active_case==info && s && !content(),"pending story opens its own briefing");
+        if(!s)continue;
+        CHECK(tle_case_validate(info,NULL,0)==TLE_CASE_PENDING && s->suspect_count==3,
+              "story preview does not mark the case ready or add a victim as a suspect");
+        action(A_INVESTIGATE);
+        CHECK(view==V_STORY && story_suspect()==&s->suspects[0] && !story_answer(),"preview starts at the first suspect with no selected answer");
+        int all_questions=1;
+        for(size_t j=0;j<s->suspect_count;j++){
+            action(A_STORY_PERSON_BASE+(int)j);
+            if(story_suspect()!=&s->suspects[j])all_questions=0;
+            size_t count=0;
+            for(size_t q=0;q<s->interview_count;q++)if(s->interviews[q].suspect_id==s->suspects[j].id){
+                action(A_STORY_QUESTION_BASE+(int)q);
+                if(story_answer()!=&s->interviews[q])all_questions=0;
+                count++;
+            }
+            if(!count || count>4)all_questions=0;
+        }
+        CHECK(all_questions,"each story suspect has readable scripted questions and responses");
+        const TleDialogue *last=story_answer();
+        action(A_STORY_QUESTION_BASE); /* belongs to the first suspect, not the last */
+        CHECK(story_answer()==last,"unrelated preview question cannot replace the selected answer");
+        action(A_ANALYSIS);action(A_ACCUSATION);action(A_SAVE_LINK);action(A_REPORT);
+        CHECK(view==V_STORY && !game.link_count && !game.reveal_unlocked && !game.report_ready && !claim_count(),
+              "preview cannot evaluate evidence, unlock records, or produce a verdict");
+        action(A_BRIEF);
+        CHECK(view==V_BRIEF && story_preview()==s,"preview returns to the correct briefing");
+        action(A_CASES);
+        CHECK(view==V_CASES,"preview returns to the archive");
+    }
     action(A_CASE_BASE);
     CHECK(view==V_BRIEF && game.active_case==&tle_after_hours,"case action opens briefing");
     CHECK(content()->suspect_count==3 && !tle_case_suspect(game.active_case,0),
@@ -299,6 +339,24 @@ int main(void)
         int compare_cta=0;
         for(int i=0;i<hit_count;i++)if(hits[i].action==A_COMPARE_ACCOUNT && hits[i].bounds.top>=803)compare_cta=1;
         CHECK(compare_cta,"after both answers the primary action opens the comparison");
+        for(size_t i=1;i<=2;i++){
+            const TleCaseInfo *info=tle_case_at(i);
+            if(!info || info->content)continue;
+            action(A_CASE_BASE+(int)i);draw();
+            int preview_cta=0;
+            for(int j=0;j<hit_count;j++)if(hits[j].action==A_INVESTIGATE)preview_cta=1;
+            CHECK(preview_cta,"story briefing offers an interview preview action");
+            action(A_INVESTIGATE);draw();
+            int switches=0,questions=0,analysis_hit=0;
+            for(int j=0;j<hit_count;j++){
+                int a=hits[j].action;
+                if(a>=A_STORY_PERSON_BASE && a<A_STORY_PERSON_BASE+3)switches++;
+                if(a>=A_STORY_QUESTION_BASE && a<A_STORY_QUESTION_BASE+TLE_MAX_INTERVIEW_QUESTIONS)questions++;
+                if(a==A_ANALYSIS || a==A_ACCUSATION || a==A_REPORT || a==A_SAVE_LINK)analysis_hit=1;
+            }
+            CHECK(switches==3 && questions>0 && !analysis_hit,
+                  "preview layout exposes dialogue controls but no analysis or verdict actions");
+        }
         SelectObject(layout_dc,previous_bitmap);
     }
     if(layout_bitmap)DeleteObject(layout_bitmap);
