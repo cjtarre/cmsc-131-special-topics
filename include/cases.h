@@ -7,6 +7,7 @@
 #define TLE_MIN_ARGUMENT_LINKS 2
 #define TLE_MAX_ARGUMENT_LINKS 3
 #define TLE_MAX_REVEAL_LINKS 2
+#define TLE_MAX_INTERVIEW_QUESTIONS 64
 
 typedef struct {
     int32_t id;
@@ -52,6 +53,22 @@ typedef struct {
     const char *response;
 } TleDialogue;
 
+/* Optional interactive interview. A nonzero claim_id files the statement when
+   the question is answered; recorded_on_reveal collects it during the first
+   follow-up instead. These are presentation fields, not NASM records. */
+typedef struct {
+    TleDialogue dialogue;
+    int32_t claim_id;
+    int reveal_only;
+    int recorded_on_reveal;
+} TleInterviewQuestion;
+
+/* A prepared question about one exact evidence/claim pair. C-only. */
+typedef struct {
+    TleRequiredLink link;
+    TleDialogue dialogue;
+} TleLinkDialogue;
+
 typedef struct {
     const char *hook;
     const char *first_objective;
@@ -76,6 +93,11 @@ typedef struct {
     const TleDialogue *dialogues;
     size_t dialogue_count;
     const TleCaseGuide *guide;
+    const TleLinkDialogue *link_dialogues;
+    size_t link_dialogue_count;
+    const char *epilogue;
+    const TleInterviewQuestion *questions;
+    size_t question_count;
 } TleCaseContent;
 
 typedef struct {
@@ -104,6 +126,8 @@ const TleClaimCard *tle_case_claim(const TleCaseInfo *info, int32_t id,
 const TleEvidenceCard *tle_case_evidence(const TleCaseInfo *info, int32_t id,
                                         int reveal_unlocked);
 const TleDialogue *tle_case_dialogue(const TleCaseInfo *info, int32_t suspect_id);
+const TleLinkDialogue *tle_case_link_dialogue(const TleCaseInfo *info,
+                                              int32_t claim_id, int32_t evidence_id);
 TleCaseStatus tle_case_validate(const TleCaseInfo *info, char *error,
                                 size_t error_capacity);
 

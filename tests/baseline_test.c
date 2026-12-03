@@ -31,6 +31,22 @@ int main(void)
           tle_case_dialogue(&tle_after_hours,3)!=NULL,"each suspect has a scripted reply");
     check(tle_case_dialogue(NULL,1)==NULL && tle_case_dialogue(&tle_after_hours,99)==NULL,
           "dialogue lookup rejects missing cases and unknown suspects");
+    const TleEvidenceCard *terminal=tle_case_evidence(&tle_after_hours,202,1);
+    check(terminal && strstr(terminal->text,"9:52 - Sam Cruz") &&
+          strstr(terminal->text,"9:44 - Alex Reyes") &&
+          strstr(terminal->text,"do not record departure times") &&
+          !strstr(terminal->text,"9:54") && !strstr(terminal->text,"9:58") &&
+          terminal->record.start_minute==1312 && terminal->record.end_minute==1312,
+          "terminal evidence contradicts an account without placing Sam at the assault");
+    const TleLinkDialogue *sam_topic=tle_case_link_dialogue(&tle_after_hours,102,202);
+    const TleLinkDialogue *alex_topic=tle_case_link_dialogue(&tle_after_hours,103,203);
+    const TleLinkDialogue *jamie_topic=tle_case_link_dialogue(&tle_after_hours,104,204);
+    const TleLinkDialogue *audit_topic=tle_case_link_dialogue(&tle_after_hours,105,205);
+    check(sam_topic && sam_topic->dialogue.suspect_id==2 && alex_topic && alex_topic->dialogue.suspect_id==1 &&
+          jamie_topic && jamie_topic->dialogue.suspect_id==3,"later pairs have three distinct speakers");
+    check(audit_topic && audit_topic->dialogue.suspect_id==2,"audit identity topic maps to Sam");
+    check(tle_case_link_dialogue(&tle_after_hours,105,201)==NULL && tle_case_link_dialogue(NULL,102,202)==NULL,
+          "unrelated or absent pairs have no prepared dialogue");
     TleCaseInfo changed=tle_after_hours;
     TleCaseContent changed_content=*case_content;
     TleDialogue changed_dialogues[3];
@@ -44,6 +60,26 @@ int main(void)
     check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"empty dialogue reply rejected");
     changed_content=*case_content;changed_content.dialogues=NULL;
     check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"dialogue pointer and count must agree");
+    changed_content=*case_content;
+    TleLinkDialogue changed_topics[4];
+    memcpy(changed_topics,case_content->link_dialogues,sizeof(changed_topics));
+    changed_content.link_dialogues=changed_topics;
+    changed_topics[1].link=changed_topics[0].link;
+    check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"duplicate follow-up pairs rejected");
+    changed_topics[1]=case_content->link_dialogues[1];changed_topics[1].dialogue.suspect_id=999;
+    check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"unknown follow-up speaker rejected");
+    changed_content=*case_content;
+    check(case_content->question_count==7 && case_content->questions[0].claim_id==101 &&
+          case_content->questions[2].recorded_on_reveal,"interview data maps questions and reveal to statements");
+    TleInterviewQuestion changed_questions[7];
+    memcpy(changed_questions,case_content->questions,sizeof(changed_questions));
+    changed_content.questions=changed_questions;
+    changed_questions[0].claim_id=999;
+    check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"unknown interview claim rejected");
+    changed_questions[0]=case_content->questions[0];changed_questions[0].dialogue.suspect_id=2;
+    check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"wrong interview speaker rejected");
+    changed_questions[0]=case_content->questions[0];changed_questions[1].claim_id=101;
+    check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"duplicate interview claim rejected");
     changed_content=*case_content;
     TleCaseGuide changed_guide=*case_content->guide;
     changed_content.guide=&changed_guide;changed_guide.first_claim_id=103;
@@ -74,7 +110,7 @@ int main(void)
     check(tle_game_submit_accusation(&game,99,strong,3)==TLE_ACTION_INVALID,"unknown suspect rejected");
     check(tle_game_submit_accusation(&game,2,strong,3)==TLE_ACTION_OK &&
           game.report_ready && game.report.outcome==TLE_CORRECT_STRONG,"strong argument commits report");
-    check(strstr(case_content->solution,"9:56")!=NULL && strstr(case_content->solution,"E205")!=NULL &&
+    check(strstr(case_content->solution,"9:52")!=NULL && strstr(case_content->solution,"E205")!=NULL &&
           strstr(case_content->solution,"E203")!=NULL,"solution ties the attack, motive, and alibis to available records");
     snapshot=game.report;
     length=tle_report_format(&snapshot,NULL,0);
@@ -102,8 +138,24 @@ int main(void)
           game.report.outcome==TLE_CORRECT_STRONG,"argument order is irrelevant");
     check(tle_game_submit_accusation(&game,1,strong,3)==TLE_ACTION_OK &&
           game.report.outcome==TLE_INCORRECT_SUSPECT,"wrong suspect verdict");
+    char failed_report[8192];
+    check(tle_report_format(&game.report,failed_report,sizeof(failed_report))>0 &&
+          strstr(failed_report,"CASE STILL OPEN") && !strstr(failed_report,"CASE EXPLANATION") &&
+          !strstr(failed_report,"REQUIRED ARGUMENTS"),"incorrect report withholds the answer key");
     check(tle_game_submit_accusation(&game,2,weak,2)==TLE_ACTION_OK &&
           game.report.outcome==TLE_CORRECT_WEAK,"incomplete reasoning yields weak verdict");
+    check(tle_report_format(&game.report,failed_report,sizeof(failed_report))>0 &&
+          strstr(failed_report,"CASE STILL OPEN") && !strstr(failed_report,"CASE EXPLANATION"),
+          "weak report withholds the case solution");
+    check(strstr(failed_report,"Result: Case remains open") && !strstr(failed_report,"Correct suspect") &&
+          !strstr(failed_report,"Incorrect suspect") && !strstr(failed_report,"Evaluation:"),
+          "open report does not reveal suspect correctness or computed interpretations");
+    TleReportSnapshot alternate_outcome=game.report;
+    alternate_outcome.outcome=TLE_INCORRECT_SUSPECT;
+    char alternate_report[8192];
+    check(tle_report_format(&alternate_outcome,alternate_report,sizeof(alternate_report))>0 &&
+          strcmp(alternate_report,failed_report)==0,"weak and wrong outcomes have identical public feedback for the same submission");
+    check(strstr(text,"CASE CLOSED") && strstr(text,"Two more files await review"),"strong report includes the epilogue");
     tle_game_put_link(&game,(TleLink){102,202,TLE_SUPPORTS});
     check(!game.report_ready,"editing a link invalidates current export");
     check(!tle_report_save(&game,path,error,sizeof(error)),"invalidated report cannot overwrite a file");

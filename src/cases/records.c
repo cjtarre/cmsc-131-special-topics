@@ -62,6 +62,18 @@ const TleDialogue *tle_case_dialogue(const TleCaseInfo *info, int32_t suspect_id
     return NULL;
 }
 
+const TleLinkDialogue *tle_case_link_dialogue(const TleCaseInfo *info,
+                                              int32_t claim_id, int32_t evidence_id)
+{
+    if (!info || !info->content || !info->content->link_dialogues) return NULL;
+    for (size_t i=0; i<info->content->link_dialogue_count; ++i) {
+        const TleLinkDialogue *topic=&info->content->link_dialogues[i];
+        if (topic->link.claim_id==claim_id && topic->link.evidence_id==evidence_id)
+            return topic;
+    }
+    return NULL;
+}
+
 static int fail(char *error, size_t capacity, const char *message)
 {
     if (error != NULL && capacity > 0) {
@@ -219,6 +231,38 @@ TleCaseStatus tle_case_validate(const TleCaseInfo *info, char *error,
                 }
             }
         }
+    }
+    if ((content->link_dialogues == NULL) != (content->link_dialogue_count == 0))
+        return fail(error, capacity, "Link dialogue pointer and count disagree.");
+    for (size_t i=0; i<content->link_dialogue_count; ++i) {
+        const TleLinkDialogue *topic=&content->link_dialogues[i];
+        if (!valid_links(info, &topic->link, 1, 1) ||
+            !tle_case_suspect(info, topic->dialogue.suspect_id) ||
+            !has_text(topic->dialogue.question) || !has_text(topic->dialogue.response))
+            return fail(error, capacity, "Link dialogue needs a valid pair and speaker.");
+        for (size_t j=0; j<i; ++j)
+            if (topic->link.claim_id==content->link_dialogues[j].link.claim_id &&
+                topic->link.evidence_id==content->link_dialogues[j].link.evidence_id)
+                return fail(error, capacity, "Duplicate link dialogue pair.");
+    }
+    if ((content->questions == NULL) != (content->question_count == 0) ||
+        content->question_count > TLE_MAX_INTERVIEW_QUESTIONS)
+        return fail(error, capacity, "Invalid interview question list.");
+    for (size_t i=0; i<content->question_count; ++i) {
+        const TleInterviewQuestion *q=&content->questions[i];
+        const TleClaimCard *cl=q->claim_id?tle_case_claim(info,q->claim_id,1):NULL;
+        if (!tle_case_suspect(info,q->dialogue.suspect_id) ||
+            !has_text(q->dialogue.question) || !has_text(q->dialogue.response) ||
+            (q->reveal_only!=0 && q->reveal_only!=1) ||
+            (q->recorded_on_reveal!=0 && q->recorded_on_reveal!=1) ||
+            (q->claim_id && (!cl || cl->reveal_only!=q->reveal_only)) ||
+            (q->recorded_on_reveal && (!q->reveal_only || !cl)))
+            return fail(error, capacity, "Interview question needs a valid speaker, response, and claim stage.");
+        if (cl && cl->record.kind!=TLE_IDENTITY && cl->record.person_id!=q->dialogue.suspect_id)
+            return fail(error, capacity, "Interview question must match the claim speaker.");
+        for (size_t j=0;j<i;j++)
+            if (q->claim_id && q->claim_id==content->questions[j].claim_id)
+                return fail(error, capacity, "A claim can only have one interview question.");
     }
     if (content->guide != NULL) {
         const TleCaseGuide *g = content->guide;

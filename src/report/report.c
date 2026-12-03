@@ -40,9 +40,6 @@ int tle_report_format(const TleReportSnapshot *snapshot, char *buffer, size_t ca
     TextOutput out = {buffer, capacity, 0, 0};
     const TleSuspect *accused;
     const TleCaseContent *content;
-    const char *outcomes[] = {"Correct suspect with strong evidence",
-                             "Correct suspect with incomplete or weak evidence",
-                             "Incorrect suspect"};
     if (buffer != NULL && capacity > 0) { buffer[0] = '\0'; }
     if ((buffer == NULL && capacity != 0) || snapshot == NULL ||
         snapshot->case_info == NULL || snapshot->case_info->content == NULL ||
@@ -55,7 +52,8 @@ int tle_report_format(const TleReportSnapshot *snapshot, char *buffer, size_t ca
     if (accused == NULL) { return -1; }
     content = snapshot->case_info->content;
     append(&out,"THE LAST ENTRY - CASE REPORT\r\nCase %02d - %s\r\nAccused: %s\r\nResult: %s\r\n\r\nSELECTED EVIDENCE\r\n",
-           snapshot->case_info->id,snapshot->case_info->title,accused->name,outcomes[snapshot->outcome]);
+           snapshot->case_info->id,snapshot->case_info->title,accused->name,
+           snapshot->outcome==TLE_CORRECT_STRONG ? "Case closed" : "Case remains open");
     for (size_t i=0; i<snapshot->selected_count; ++i) {
         const TleEvaluatedLink *link=&snapshot->selected[i];
         const TleClaimCard *claim=tle_case_claim(snapshot->case_info,link->selection.claim_id,1);
@@ -65,10 +63,22 @@ int tle_report_format(const TleReportSnapshot *snapshot, char *buffer, size_t ca
             if (buffer!=NULL && capacity>0) { buffer[0]='\0'; }
             return -1;
         }
-        append(&out,"%zu. %s\r\nClaim %d: %s\r\nEvidence: %s\r\nYour interpretation: %s\r\nEvaluation: %s (%s)\r\n\r\n",
+        append(&out,"%zu. %s\r\nClaim %d: %s\r\nEvidence: %s\r\nYour interpretation: %s\r\n",
                i+1,evidence->title,claim->record.id,claim->text,evidence->text,
-               tle_result_name(link->selection.interpretation),tle_result_name(link->computed),
-               link->interpretation_correct==1 ? "interpreted correctly" : "interpretation needs review");
+               tle_result_name(link->selection.interpretation));
+        if(snapshot->outcome==TLE_CORRECT_STRONG)
+            append(&out,"Evaluation: %s (%s)\r\n\r\n",tle_result_name(link->computed),
+                   link->interpretation_correct==1 ? "interpreted correctly" : "interpretation needs review");
+        else
+            append(&out,"Review: %s\r\n\r\n",link->interpretation_correct==1 ?
+                   "Interpretation agrees with the record; relevance still needs review." :
+                   "Revisit the relationship between this record and the statement.");
+    }
+    if (snapshot->outcome != TLE_CORRECT_STRONG) {
+        append(&out,"CASE STILL OPEN\r\nThe submitted findings are not sufficient to close this case.\r\n"
+                    "Where was each suspect during the incident? Which statements do the records support or contradict?\r\n"
+                    "Does your argument account for other suspects? The full explanation is withheld until a complete argument is filed.\r\n");
+        return out.failed ? -1 : (int)out.used;
     }
     append(&out,"REQUIRED ARGUMENTS\r\n");
     for (size_t i=0;i<content->argument_count;++i) {
@@ -89,6 +99,7 @@ int tle_report_format(const TleReportSnapshot *snapshot, char *buffer, size_t ca
         }
     }
     append(&out,"\r\nCASE EXPLANATION\r\n%s\r\n",content->solution);
+    if (content->epilogue) append(&out,"\r\nCASE CLOSED\r\n%s\r\n",content->epilogue);
     return out.failed ? -1 : (int)out.used;
 }
 
