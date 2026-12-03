@@ -1,6 +1,11 @@
 #include "cases.h"
 
-/* TODO: add the agreed case records after completing docs/cases/midnight_exhibit.md. */
+/* Copy the data pattern in tests/fixtures/sample_case.c after writing
+   the case outline using docs/INTERFACES.md. Keep content NULL until ready. */
 const TleCaseInfo tle_midnight_exhibit = {
-    3, "The Midnight Exhibit", "Connect a visitor identity across two records.", "Case content pending"
+    .id = 3,
+    .title = "The Midnight Exhibit",
+    .focus = "Connect a visitor identity across two records.",
+    .status = "Case content pending",
+    .content = NULL
 };
