@@ -1,276 +1,414 @@
 # The Last Entry
 
-A CMSC 131 desktop murder mystery in C and 32-bit x86 assembly.
+*Every statement tells a story. The records may tell another.*
 
-Players link evidence to claims, choose an interpretation, unlock a scripted
-follow-up, and submit an accusation backed by two or three evidence links.
+The Last Entry is a desktop detective game developed as a **CMSC 131 Special Topics project** at the University of the Philippines Visayas. Players take the role of an investigator assigned to unresolved cases. They interview suspects, examine records, identify inconsistencies, and construct evidence-based accusations.
 
-## Current status
+The game combines **C** and **32-bit x86 assembly (NASM)**. C manages the Windows graphical interface, case data, investigation state, and report generation. NASM implements the evidence evaluation routines that classify the relationship between a statement and a record and check the player's selected interpretation.
 
-After Hours is the introductory case. It opens with one statement and one clue,
-then expands into a five-record investigation after the first contradiction.
-All three suspects have scripted interview replies. A recovered incident transcript
-links Sam to the attack; the audit notice supplies context for the meeting and
-motive. The report explains the false lead and the other suspects' alibis.
+The project uses the Win32 API and GDI for its native desktop interface, GNU Make for the build process, and Figma as the visual design reference.
 
-The Final Bow and The Midnight Exhibit still need content. The proposed three-case
-scope remains unchanged. Christie coordinates the shared core and Case 1; two
-pairs can claim the other cases in the shared Doc. The four optional features
-remain independent, lower-priority additions and are off by default.
+---
 
-## Build and run
+## Features
 
-Use the same Git Bash/MSYS2 lab terminal with GNU Make, NASM, and a complete
-**32-bit Windows MinGW GCC** toolchain. Run commands from the repository root,
-where this README and the Makefile are located.
+The Last Entry combines guided storytelling with a structured investigation system. Players make selections rather than type free-text answers, but must still interpret records and justify their conclusions.
+
+### Case Archive and Briefing
+
+- Open an investigation through a sealed case folder and confidential memorandum
+- Browse the case archive and view the briefing for an available case
+- View case objectives, suspect information, and availability status
+- Identify resolved cases through a **Case Closed** indicator during the current session
+
+### Suspect Interviews
+
+- Interview suspects through scripted questions and responses
+- Collect statements that become available for evidence comparison
+- Ask contextual questions to understand each suspect's account
+- Unlock additional records and interview opportunities through evidence-based follow-ups
+- Track interview progress and revisit available suspects
+- View character portraits for After Hours, with neutral silhouettes as a fallback
+
+### Evidence Board and My Findings
+
+- Examine available evidence records and their details
+- Compare a record with a collected statement
+- Classify the relationship as **Supports**, **Contradicts**, or **Insufficient Evidence**
+- Save findings for later review without revealing the correct interpretation on the comparison screen
+- Review, edit, and remove saved findings through My Findings
+- Prevent duplicate statement–evidence pairs from being stored as separate findings
+- Preserve unfinished comparison selections during navigation where applicable
+
+### Investigation Progression
+
+- Follow the introductory investigation before accessing the expanded case file
+- Use the Investigation Journal to view current objectives, hints, and progress
+- Unlock investigation actions as the required steps are completed
+- Examine each suspect's later account before preparing the After Hours accusation
+- Return to earlier records and interviews to revise a theory
+
+### Final Accusation and Case Report
+
+- Select a suspect and submit two or three distinct findings as supporting arguments
+- Evaluate the selected interpretations through the NASM routines
+- Determine whether the selected suspect and supporting argument satisfy the case requirements
+- Display a Case Closed ending and epilogue for a successful resolution
+- Provide neutral feedback for unsuccessful accusations without exposing the answer key
+- Retain saved findings so the investigation can continue after an unsuccessful attempt
+- Review the case assessment and export it as a `.txt` file through a native Windows save dialog
+
+### Appearance and Navigation
+
+- Use a dark, archive-inspired interface based on the Figma design
+- Navigate through a consistent sidebar and investigation journal
+- Display available, selected, and locked actions through distinct visual states
+- View folder-opening and case-closure animations
+- Navigate paginated records and findings with keyboard or mouse controls
+- Resize the window while preserving the proportions of the logical game canvas
+
+---
+
+## Case Library
+
+The planned game contains three independent investigations that share the same evaluation engine and interface.
+
+| Case | Title | Investigation Focus | Status |
+| --- | --- | --- | --- |
+| 001 | After Hours | Compare suspect accounts with records from a campus laboratory | Playable |
+| 002 | The Final Bow | Test an alibi against timed observations | In development |
+| 003 | The Midnight Exhibit | Connect a visitor identity across records | In development |
+
+After Hours serves as the introductory investigation and the reference implementation for the other cases. Later cases can supply their own suspects, statements, evidence, follow-ups, and accepted final arguments through the shared case interfaces.
+
+### Optional Features
+
+The following independent feature slots are reserved for additional contributions. They are disabled by default, and the available stubs do not implement the full features yet.
+
+| Feature | Source File | Build Flag |
+| --- | --- | --- |
+| Evidence search and filters | `src/features/search.c` | `FEATURE_SEARCH=1` |
+| Investigator's notebook | `src/features/notebook.c` | `FEATURE_NOTEBOOK=1` |
+| Display settings | `src/features/display.c` | `FEATURE_DISPLAY=1` |
+| Investigation timer | `src/features/timer.c` | `FEATURE_TIMER=1` |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for feature requirements and integration rules.
+
+---
+
+## Tech Stack
+
+<p align="center">
+  <img src="https://img.shields.io/badge/C-A8B9CC?style=for-the-badge&logo=c&logoColor=black" alt="C">
+  <img src="https://img.shields.io/badge/NASM-x86_Assembly-555555?style=for-the-badge" alt="NASM x86 Assembly">
+  <img src="https://img.shields.io/badge/Win32-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Win32 API">
+  <img src="https://img.shields.io/badge/GDI-0078D4?style=for-the-badge" alt="GDI">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/GCC-32--bit_MinGW-59666C?style=for-the-badge" alt="GCC MinGW">
+  <img src="https://img.shields.io/badge/GNU_Make-427819?style=for-the-badge" alt="GNU Make">
+  <img src="https://img.shields.io/badge/Git-F05032?style=for-the-badge&logo=git&logoColor=white" alt="Git">
+  <img src="https://img.shields.io/badge/Figma-F24E1E?style=for-the-badge&logo=figma&logoColor=white" alt="Figma">
+</p>
+
+### Technologies
+
+| Layer | Technology | Purpose |
+| --- | --- | --- |
+| **Application** | C (C11) | Manages case data, game state, navigation, validation, and reports |
+| **Evaluation Engine** | NASM, 32-bit x86 | Evaluates statement–evidence relationships and checks selected interpretations |
+| **Desktop Interface** | Win32 API | Handles windows, input events, timers, and native dialogs |
+| | GDI | Renders text, cards, controls, portraits, and animations |
+| **Build Tools** | 32-bit MinGW GCC | Compiles C and links the Windows application with the assembly object |
+| | GNU Make | Automates compilation, feature selection, and test execution |
+| **Testing** | C test harnesses | Validate game logic, shared interfaces, case content, and C/NASM parity |
+| **Design** | Figma | Provides the interface layout, visual system, and prototype reference |
+| **Version Control** | Git and GitHub | Track changes and support branch-based team development |
+
+## Project Architecture
+
+The Last Entry follows a modular desktop architecture. The Win32 interface handles player input and presents the current investigation state. The C game core manages the selected case, available records, saved links, and final arguments. The NASM engine performs the low-level evidence comparisons through a shared C/assembly interface.
+
+```mermaid
+flowchart TD
+    P[Player] --> UI[Win32 / GDI Interface]
+    UI --> G[C Game Core]
+    UI --> F[Optional Feature Modules]
+    F -.->|Read-only game context| G
+    G --> D[Case Catalog and Records]
+    G --> S[Investigation State and Saved Findings]
+    G --> E[Evidence Evaluation Interface]
+    E --> A[NASM x86 Evaluation Routines]
+    A -->|Classification and match result| G
+    G -->|Report snapshot| R[C Report Module]
+    R -->|Case assessment| UI
+    R --> T[Text Report Export]
+    C[C Reference Evaluator] -.->|Expected results in tests| V[Parity Test Harness]
+    A -.->|Actual assembly results in tests| V
+```
+
+Solid arrows show the main application flow. Dashed arrows show optional read-only access and testing relationships.
+
+### C and NASM Responsibilities
+
+| Language | Component | Responsibility |
+| --- | --- | --- |
+| C | `src/ui/main.c` | Renders screens, handles input, collects interview statements, and controls guided navigation |
+| C | `src/cases/` | Defines case metadata, typed records, dialogue, and case validation |
+| C | `src/game/game.c` | Manages active case state and stored evidence links |
+| C | `src/game/investigation.c` | Checks record availability, invokes assembly routines, and resolves reveal and accusation rules |
+| NASM | `asm/evidence.asm` | Classifies statement–evidence relationships and checks interpretation matches |
+| NASM | `asm/records.inc` | Defines assembly-side record offsets and constants shared with C |
+| C | `src/game/evidence_reference.c` | Provides a reference implementation for comparison tests |
+| C | `src/report/report.c` | Formats the report snapshot and handles text-file export |
+
+The production game invokes the NASM routines for evidence evaluation. The C reference evaluator is used as a comparison implementation in tests; host-only adapters and stubs are not linked into the production game.
+
+### C–NASM Interface
+
+The C and assembly modules communicate through a 32-bit `cdecl` interface. The `TleClaim` and `TleEvidence` structures each occupy 32 bytes and contain eight 32-bit integer fields. The shared field definitions and offsets must remain consistent between `include/evidence.h` and `asm/records.inc`.
+
+| Routine | Purpose |
+| --- | --- |
+| `tle_evaluate_link_asm` | Receives pointers to a claim and evidence record and returns their classified relationship |
+| `tle_interpretation_matches_asm` | Checks whether a selected interpretation matches the computed result |
+| `tle_evaluate_link_reference` | Computes the corresponding result in C for reference and parity testing |
+
+The evaluator supports three record kinds:
+
+| Record Kind | Comparison |
+| --- | --- |
+| Presence | Compares an account of presence against a recorded time interval and location |
+| Entry | Compares an entry claim against a timestamped event |
+| Identity | Compares an expected identity with an observed identity |
+
+The evaluator also accounts for negated claims. The result codes shared by C and NASM are:
+
+| Value | Result |
+| --- | --- |
+| `-1` | Pending (reserved for unfinished evaluation) |
+| `0` | Supports |
+| `1` | Contradicts |
+| `2` | Insufficient Evidence |
+
+These results evaluate individual findings. C applies the case-specific rules for unlocking records and determining whether the final accusation is supported by the required argument.
+
+See [Interface Documentation](docs/INTERFACES.md) for the complete record and integration contract.
+
+---
+
+## Project Structure
+
+```text
+last-entry-starter/
+├── asm/
+│   ├── evidence.asm         # NASM evidence evaluation
+│   └── records.inc          # Shared record offsets and constants
+├── assets/
+│   └── portraits/
+│       └── case001/         # After Hours BMP portraits
+├── include/                 # Public C types and interfaces
+├── src/
+│   ├── cases/               # Case definitions, catalog, and record validation
+│   ├── features/            # Independent optional feature modules
+│   ├── game/                # Game state, investigation, and C reference logic
+│   ├── report/              # Case report formatting and export
+│   └── ui/                  # Native Windows graphical interface
+├── tests/                   # Automated tests and host-only adapters
+├── docs/
+│   └── INTERFACES.md        # Shared contracts and case-writing guide
+├── CONTRIBUTING.md          # Contribution and feature guidelines
+├── Makefile                 # Build and test targets
+└── README.md
+```
+
+The build process creates the `build/` directory for the application executable, assembly object, and test executables.
+
+---
+
+## Installation and Setup
+
+### Prerequisites
+
+- Windows with Git Bash or an MSYS2-compatible terminal
+- A complete **32-bit MinGW GCC** toolchain
+- NASM with support for the `win32` object format
+- GNU Make (or `mingw32-make`)
+- Git for source control
+
+No web server, external database, or additional graphics framework is required.
+
+### 1. Open the Project Directory
+
+Clone the repository if needed:
+
+```bash
+git clone https://github.com/cjtarre/cmsc-131-special-topics.git
+cd cmsc-131-special-topics
+```
+
+Run the remaining commands from the directory containing this README and the Makefile. For development branches, switch to the branch containing the intended implementation before building.
+
+### 2. Verify the Toolchain
 
 ```bash
 gcc -dumpmachine
 nasm -v
 make --version
+```
+
+Use a 32-bit Windows target such as `i686-w64-mingw32`. The `-m32` compiler flag alone does not install missing 32-bit libraries.
+
+### 3. Build the Game
+
+```bash
 make
-make check
-make check-reference check-handoff check-baseline
+```
+
+If the installed compiler uses an explicit target prefix:
+
+```bash
+make clean
+make CC=i686-w64-mingw32-gcc
+```
+
+Use the same compiler for subsequent Windows test targets. Run `make clean` before changing toolchains. If GNU Make is available as `mingw32-make`, substitute that command for `make`.
+
+### 4. Run the Game
+
+```bash
 ./build/last-entry.exe
 ```
 
-The compiler target should be a 32-bit Windows target such as i686-w64-mingw32.
-NASM uses win32 objects. If your installed compiler has an explicit prefix:
+The application opens in a native Windows window. Run it from the project root so that the relative asset paths resolve correctly.
+
+---
+
+## How to Play
+
+1. Select **Begin Investigation**, read the assignment, and open an available case from the archive.
+2. Read the case briefing and finish the initial interview to collect the first statement and its context.
+3. Open the **Evidence Board**. Examine a record, compare it with a collected statement, choose an interpretation, and save the finding.
+4. Return to the relevant suspect for a follow-up. A valid initial finding can unlock additional records and interviews.
+5. Continue interviewing suspects and testing their accounts. Review or revise saved reasoning through **My Findings**. In After Hours, test all three later accounts using at least three distinct records from the expanded file.
+6. Once available, open **Final Accusation**. Select a suspect and two or three findings that support the argument.
+7. Read the outcome. A successful argument closes the case; an unsuccessful attempt allows further investigation without revealing the solution. Open **Case Report** to review or save the assessment.
+
+### Controls
+
+| Input | Action |
+| --- | --- |
+| Mouse | Select controls, records, questions, and findings |
+| Tab / Shift+Tab | Move keyboard focus through visible controls |
+| Enter / Space | Activate the focused control |
+| Escape | Return to the previous relevant screen |
+| Prev / Next | Navigate paginated lists |
+| Mouse wheel / Page Up / Page Down | Scroll the case assessment |
+
+The game uses a 1440 × 900 logical canvas that scales with the window. A larger window is recommended for comfortable reading.
+
+---
+
+## Testing
+
+The project separates native Windows C/NASM integration tests from host-only C tests. Run the native targets in the same Windows development environment used to build the game.
+
+| Command | Coverage |
+| --- | --- |
+| `make check` | Production NASM classification and interpretation parity against the C reference |
+| `make check-ui` | UI action and gameplay flow checks linked with real NASM; no visible game window required |
+| `make check-reference` | Reference and state checks with an explicit Pending-only assembly stub |
+| `make check-handoff` | Shared case interfaces and pending behavior using the assembly stub |
+| `make check-baseline` | Case progression, findings, accusation, and report logic using a host-only C evaluation adapter |
+| `make check-cases` | Validation of all three production case definitions |
+
+For a clean Windows build and regression run:
 
 ```bash
-make CC=i686-w64-mingw32-gcc
-make CC=i686-w64-mingw32-gcc check
+make clean
+make
+make check
+make check-reference check-handoff check-baseline
+make check-ui
+make check-cases
 ```
 
-Run `make clean` before changing compilers. If Make is named `mingw32-make`, use
-that command with Git Bash/MSYS2 tools on PATH. Do not assume `-m32` provides
-missing 32-bit libraries for a 64-bit compiler. Host checks use HOST_CC, which
-can be set separately when needed.
+`make check-cases` deliberately returns a nonzero status while any production case remains incomplete. At the current After Hours milestone, the expected case statuses are `READY` for After Hours and `PENDING` for the two unfinished cases. Host-only tests do not establish production NASM correctness; use `make check` for that purpose.
 
-| Check | What it covers |
-|---|---|
-| `make check` | C/NASM comparison using the real assembly object; run on Windows. |
-| `make check-reference` | C reference/state checks with an explicit Pending-only assembly stub. |
-| `make check-handoff` | Shared interfaces and pending behavior with the same explicit stub. |
-| `make check-baseline` | C progression/report checks with a host-only C evaluator adapter. |
-| `make check-cases` | All three production cases; intentionally fails while two remain pending. |
+### Manual Windows Verification
 
-Host checks do not verify native controls or the production assembly integration.
-The test adapters are not linked into the game.
+Automated tests supplement rather than replace playtesting. Verify the following on the target Windows machine:
 
-## Controls
+- The complete menu, case selection, interview, comparison, and follow-up flow
+- Readability, portrait rendering, keyboard focus, resizing, and animation
+- Finding edits and removal, locked controls, and progression requirements
+- Successful and unsuccessful outcomes, including spoiler-free failure feedback
+- Report scrolling, save cancellation, file overwrite, and invalid destinations
+- Correct reset of active investigation state when selecting another case
 
-1. Select Begin Investigation, read the assignment, and choose a case in the archive.
-   Read the opening hook and first lead. Case 1 initially presents only Alex and the entry log.
-2. Read the briefing and open Evidence Board. Follow the four steps: choose
-   evidence, choose a statement, interpret their relationship, then review and save.
-   Next stays inactive until you make an explicit choice. Back preserves the draft.
-3. After saving, choose Ask About This, Create Another Link, or Review Saved Links.
-   Saved links lets you select exactly one link to edit, or remove selected links.
-   Only the required correctly interpreted links unlock the scripted reveal.
-   The other records and interviews then open, and the current objective updates.
-4. Open Final Accusation. Choose a suspect and click the checkboxes for two or
-   three saved links, then submit. Duplicate pairs do not count as separate evidence.
-5. Read the Case Report. Save Report exports a .txt copy; Review Case allows changes.
-   Editing links requires a fresh report. Save cancellation leaves the game usable.
+The current native save dialog uses ANSI paths within the Windows `MAX_PATH` limit. Test report export with the actual destination folder before submission.
 
-The optional feature buttons show availability notices until enabled work is
-complete. See [CONTRIBUTING.md](CONTRIBUTING.md) for feature files and flags.
-
-### Figma-style navigation
-
-The opening follows Main Menu, Sealed Folder, Open Folder, Memorandum, Case
-Archive, and Briefing. The sidebar opens Case Overview, Evidence Board,
-Suspects & Dialogue, Final Accusation, and Case Report.
-Saved links provides review, editing, and removal. Optional tools stay in the sidebar.
-Sidebar visits preserve your unfinished wizard draft; choosing a new case resets it.
-During the introductory lead, later interviews, optional tools, and final accusation
-wait until the first follow-up. Board guidance appears inline rather than in
-instructional message boxes. Actual save/error dialogs remain native Windows dialogs.
-The wizard does not calculate or reveal correctness before saving.
-
-Use Prev/Next for longer evidence, statement, and saved-link lists. Selections
-persist across pages. Click link checkboxes rather than Ctrl-click. Tab and
-Shift+Tab move through visible controls; Enter or Space activates one. Escape
-goes back. The report assessment scrolls with the wheel, Up/Dn buttons, or
-Page Up/Page Down. Resize or maximize the window; the 1440 x 900 canvas scales
-with its hit areas. Readability is best at larger window sizes.
-
-The report uses a scrollable GDI assessment panel, not a native text editor.
-Save Report exports the complete formatted snapshot, including off-screen text.
-The original prototype's sample names and fixed results have been replaced with
-current typed case data and real core evaluation. Case names follow the approved
-three-case plan even where older Figma labels differ.
-
-`make check-ui` runs a Windows integration check of UI actions against the real
-NASM object without a visible game window. It does not replace visual testing.
-
-## Project files
-
-| Location | Contents |
-|---|---|
-| `src/ui/` | Native Windows interface. |
-| `src/game/` | Link storage, progression, and C reference evaluator. |
-| `src/cases/` | Case catalog, typed data, and validation. |
-| `src/report/` | Report formatting and safe text export. |
-| `src/features/` | Independent optional features and registry. |
-| `include/`, `asm/` | Public C types and NASM implementation. |
-| `tests/` | Reference, interface, progression, and case checks. |
-
-Use [CONTRIBUTING.md](CONTRIBUTING.md) to choose a feature and follow its acceptance
-checks. Use [docs/INTERFACES.md](docs/INTERFACES.md) for record layouts, integration
-rules, and the case-writing checklist. Names, GitHub usernames, and task claims
-stay in the shared Google Doc rather than a second repository tracker.
-
-## Common build problems
+### Common Build Problems
 
 | Problem | Action |
-|---|---|
-| Missing windows.h or 32-bit startup libraries | Select a complete 32-bit MinGW Windows compiler. |
-| nasm or make not found | Check the installed tool's bin directory in PATH and reopen the terminal. |
-| Undefined _tle_evaluate_link_asm | Use the supplied Makefile, win32 NASM format, and matching 32-bit compiler. |
-| Pending case or feature notice | Two case scripts and four optional features remain unfinished. |
+| --- | --- |
+| Missing `windows.h` or 32-bit startup libraries | Install or select a complete 32-bit MinGW toolchain |
+| `nasm` or `make` not found | Add the tool's binary directory to `PATH` and reopen the terminal |
+| Undefined `_tle_evaluate_link_asm` or related symbols | Use the supplied Makefile, `win32` NASM objects, and matching 32-bit GCC |
+| Case unavailable or validation reports `PENDING` | Complete the relevant case content before enabling it |
+| Character portrait missing | Run from the project root and verify the BMP asset paths |
 
-## Manual Windows checks
+---
 
-Record the tester, date, commit, case, steps, and actual result in the shared Doc
-or an issue. Repeat these checks for each completed case:
+## Data and Session State
 
-- [ ] Menu -> folder/memorandum -> archive -> briefing works.
-- [ ] Claim and clue details show the selected record, with readable text.
-- [ ] All three interpretations can be selected, saved, revised, and removed.
-- [ ] A wrong/unrelated follow-up gives clear feedback without revealing the answer.
-- [ ] The required evidence unlocks one follow-up and its new cards exactly once.
-- [ ] Hidden clues cannot be selected through an old/stale UI selection.
-- [ ] Fewer than 2 or more than 3 final links cannot be submitted.
-- [ ] Duplicate supporting pairs do not count twice.
-- [ ] Correct/strong, correct/weak, and incorrect suspect outcomes display properly.
-- [ ] Save cancellation leaves the game usable; save success creates the right file.
-- [ ] Returning to the board allows revisions; an old report cannot be saved as new.
-- [ ] Switching cases starts with clear links, reveal state, and accusation.
-- [ ] A peer can explain the solution before seeing the report.
+Case content is defined in C and compiled into the application. There is no external database. The active investigation, collected statements, saved findings, and archive completion indicators are maintained in memory for the current application session.
 
-Also test save overwrite, an invalid destination, and the current ANSI path limit
-of fewer than 260 characters. Confirm failed export does not damage an existing
-report. Ask a peer to solve each mystery before seeing its solution.
+Selecting a new case resets the active investigation. Closing the application does not persist investigation progress. An exported case report is a standalone text file, not a saved game that can be reloaded. Editing a finding after an accusation invalidates the current report snapshot until another accusation is submitted.
 
-## Developer walkthrough (spoilers)
+## Design Considerations
 
-<details>
-<summary>After Hours: provisional solution and test path</summary>
+| Principle | Application in The Last Entry |
+| --- | --- |
+| Consistency | Shared navigation, card layouts, typography, and action styles |
+| Visibility of System Status | Journal objectives, interview progress, saved finding confirmation, and case availability indicators |
+| Error Prevention and Recovery | Locked actions, valid record selection, distinct final findings, and the ability to revise reasoning |
+| Recognition Rather Than Recall | Visible suspect statements, evidence details, interpretation choices, and saved findings |
+| Progressive Disclosure | Introduces the first investigation in stages before revealing the expanded records |
+| Readability and Feedback | Clear hierarchy, contrast between action states, contextual hints, and distinct outcome screens |
 
-This is a developer test path that reveals the current draft solution.
+The design aims to guide the player through the investigation without exposing the correct answer before a justified conclusion.
 
-1. Begin Investigation, open the archive, and select After Hours.
-2. Read the briefing and open the investigation.
-3. In Evidence Board, choose evidence 201, then claim 101, then Contradicts.
-   Use Next between steps. Review and Save Evidence Link, then click Ask About This.
-4. Read Alex's follow-up. The remaining statements and records now appear.
-   Notice that the new objective targets the later 9:54-9:58 window.
-5. Create Another Link and save evidence 202 + claim 102 as Contradicts.
-6. Read Sam and Jamie's interview replies. Review the audit notice and the incident
-   transcript. Create Another Link and save evidence 203 + claim 103 as Supports.
-7. Create Another Link and save evidence 204 + claim 104 as Supports.
-8. Open Final Accusation, select Sam, then check stored links 2, 3 and 4.
-9. Submit. The report should say Correct suspect with strong evidence.
-10. Save the text file, open it, and compare with the on-screen report.
-11. Review the case, change a link, and confirm a fresh report is needed for export.
+## Development and Collaboration
 
-Repeat with Alex accused to check the incorrect-suspect outcome. Submit Sam with
-only the initial Alex contradiction and Sam contradiction to check weak reasoning.
+The repository separates shared game logic from case content and optional features so that contributors can work independently. The After Hours implementation provides the baseline for case development.
 
-Optional feature buttons should show availability notices in the default build.
-These Windows GUI and dialog steps need manual verification on the lab machine.
+New case content must follow the shared record layouts, use stable identifiers, and define a valid evidence-unlocking reveal and accepted final argument. Optional modules should use the provided feature context rather than change the investigation state directly.
 
-</details>
+Feature work is maintained in focused branches. Changes to shared C headers, assembly record offsets, or evaluation rules should be coordinated before integration. See [CONTRIBUTING.md](CONTRIBUTING.md) for task requirements, branch conventions, and acceptance checks.
 
-## Recorded verification
+## Project Links
 
-These results belong to the independent-feature update prepared on December 3,
-2026. They do not establish that the user's Windows runtime tests have passed.
+- [GitHub Repository](https://github.com/cjtarre/cmsc-131-special-topics)
+- [Figma Prototype and Design Reference](https://www.figma.com/design/Qi7iIimTMbH7ZgS9GBI5Cl/TLE-Prototype)
+- [Contribution Guide](CONTRIBUTING.md)
+- [Interface Documentation](docs/INTERFACES.md)
+- [NASM Documentation](https://www.nasm.us/doc/)
+- [Win32 Desktop Programming Guide](https://learn.microsoft.com/en-us/windows/win32/learnwin32/your-first-windows-program)
 
-- 30 C reference/state checks passed.
-- 25 pending-engine/shared-interface checks passed.
-- 29 baseline flow/report checks passed using an explicit host C test adapter.
-- 5,000 randomized actual NASM instruction/reference comparisons passed in a
-  32-bit Unicorn CPU emulator, along with 3 null-pointer and 49 interpretation
-  cases. EBX/ESI/EDI/EBP and cdecl ESP preservation were checked on every call.
-- MinGW GCC 12.2 and NASM 2.16.01 compiled/linked the Windows GUI and bridge test
-  with -Wall -Wextra -Werror.
-- Both the default (all features disabled) and all-four-feature-slot builds passed.
-- The case validator reports After Hours READY and the two other cases PENDING.
-- The graphical Windows application was not executed in this Linux environment.
-  Run the GUI and save-dialog paths on Windows before handing it to the class.
+## Contributors
 
-The actual Windows bridge test uses NASM. Host tests use deliberately separate
-adapters; no adapter is linked into the production game. Those checks predate the restored Figma-style GDI shell. The current UI restores
-the prototype layout and connects it to core logic. Two more case scripts/data,
-optional features, and Windows visual verification remain work to complete.
+- **Francis Nikolai Arceo**
+- **Nicole Ashley Dy** — [@dynasaurr](https://github.com/dynasaurr)
+- **Dan Guevarra**
+- **Gabrielle Sumergido** — [@freshlybakedsnep](https://github.com/freshlybakedsnep)
+- **Ma. Christie Jude L. Tarre** — [@cjtarre](https://github.com/cjtarre)
 
-The baseline uses ANSI Windows paths shorter than 260 characters. Test filenames
-and folders on the target machine, and add wide-path support if required.
+## Course Information
 
-## Project links
+**CMSC 131 — Special Topics Project**
 
-- [Repository](https://github.com/cjtarre/cmsc-131-special-topics)
-- [Shared Google Doc: overview, ideas, proposal, and feature claims](https://docs.google.com/document/d/1vjnNx9j0NGOr9UEePzCC3GsZ4s2SYDqtboCe4cwrDuA/edit?usp=sharing)
-- [Figma reference](https://www.figma.com/design/Qi7iIimTMbH7ZgS9GBI5Cl/TLE-Prototype)
-- [NASM 32-bit interface reference](https://www.nasm.us/doc/nasm11.html)
-- [Win32 desktop guide](https://learn.microsoft.com/en-us/windows/win32/learnwin32/your-first-windows-program)
+**University of the Philippines Visayas**
 
-### Restored shell verification
-
-The Figma-style update compiled with 32-bit MinGW GCC 14 and NASM 2.16.03,
-with warnings treated as errors, for both the default and all-four-feature builds.
-The 84 host checks passed. A host harness also exercised the actual shell action
-functions with OS stubs and the C reference adapter; this is not Windows runtime
-verification. The Windows `check-ui` executable compiled against real NASM but
-must still be run on Windows. Review rendering, folder animation, keyboard focus,
-report scrolling, resizing, and save dialogs on the target PC before submission.
-
-
-### Evidence wizard update
-
-Evidence Board now shows one decision at a time: Evidence, Statement,
-Interpretation, then Review. Saving shows a separate confirmation with follow-up,
-new-link, and saved-link actions. Choices stay ungraded until the relevant core
-operation evaluates them. Portrait placeholders are unchanged; no image assets
-are included in this update.
-
-The default and all-four-feature Windows builds and the updated check-ui test
-compile with warnings treated as errors. The 84 host checks and 29 UI-action
-harness checks pass using explicit test adapters/OS stubs. Run make check-ui and
-visually inspect the new wizard on Windows before treating it as runtime-verified.
-
-
-### Evidence Board and selection layout
-
-Evidence Archive and Evidence Analysis now share one Evidence Board entry.
-Its first wizard step combines the clue list and full record details. Sidebar
-navigation and legacy investigation actions open this same board without clearing
-an unfinished draft. Saved Links remains a quick-access button and board subview.
-
-Radio and checkbox labels use measured text blocks so wrapped and single-line
-labels center beside their selection controls. Suspect names in the interview
-view are full bordered selection rows with a visible active state. On Saved Links,
-Edit Selected and Remove Selected sit beside the page heading on the right. Edit
-is available for exactly one selection; Remove is available for any selection.
-The confirmed compatible repaint function is preserved unchanged.
-
-
-### Guided After Hours update
-
-Case 1 has one evidence-unlocking interview and a separate reply for each suspect.
-The first lead uses C101/E201. Afterward, C102-C105 and E202-E205 become available.
-C105/E205 tests an identity relationship: subject 7001 is an audit notice and the
-observed/expected identity is its recipient, Sam (2). This is separate from the
-main three-link final argument. Receiving an audit notice alone does not prove guilt.
-
-The optional TleCaseGuide and TleDialogue arrays are C-only presentation data.
-The 32-byte records and NASM ABI are unchanged. Contributors can omit the guide
-for later cases and provide all three interview replies. See [INTERFACES.md](docs/INTERFACES.md).
-
-96 host reference, interface, and baseline checks passed after the story update.
-37 UI-action checks passed in a host harness with OS stubs and the C evaluator
-adapter. Default and all-feature Windows builds and the Windows bridge/UI tests
-compiled. Native Windows execution and visual playtesting remain local checks.
+**1st Semester, AY 2026–2027**
