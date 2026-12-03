@@ -441,10 +441,10 @@ static HBITMAP portrait_bitmap(int case_id,int32_t person_id){
  }
  return portrait_cache[slot];
 }
-static void draw_portrait(int x,int y,int w,int h,const TleSuspect *p){
+static void draw_character_portrait(int x,int y,int w,int h,int case_id,int32_t person_id){
  if(w>=110 && h>=100)shadow(x,y,w,h,0,3);
  rect(x,y,w,h,C_PANEL2,0);
- HBITMAP image=p && game.active_case && !high_contrast?portrait_bitmap(game.active_case->id,p->id):NULL;
+ HBITMAP image=!high_contrast?portrait_bitmap(case_id,person_id):NULL;
  BITMAP info={0};
  if(image && GetObjectW(image,(int)sizeof(info),&info)==(int)sizeof(info) && info.bmWidth>0 && info.bmHeight>0){
   HDC source=CreateCompatibleDC(dc);
@@ -471,6 +471,19 @@ static void draw_portrait(int x,int y,int w,int h,const TleSuspect *p){
  RoundRect(dc,x+w/2-unit/3,y+h/2,x+w/2+unit/3,y+h-h/10,unit/4,unit/4);
  SelectObject(dc,old_pen);SelectObject(dc,old_brush);DeleteObject(brush);
  border(x,y,w,h,C_EDGE,0);
+}
+static void draw_portrait(int x,int y,int w,int h,const TleSuspect *p){
+ draw_character_portrait(x,y,w,h,game.active_case?game.active_case->id:0,p?p->id:-1);
+}
+/* Briefing-only metadata: victims are never added to the suspect roster. */
+typedef struct {const wchar_t *name,*role;} VictimProfile;
+static const VictimProfile *victim_profile(int case_id){
+ static const VictimProfile profiles[]={
+  {L"Dr. Elena Santos",L"Laboratory director"},
+  {L"Clara Mendoza",L"Production director"},
+  {L"Isla Santos",L"Gallery researcher"}
+ };
+ return case_id>=1 && case_id<=3?&profiles[case_id-1]:NULL;
 }
 static void status(int x,int y,int w,const wchar_t*s,COLORREF c){
   rect(x,y,w,32,C_PANEL2,9);border(x,y,w,32,c,9);
@@ -708,12 +721,29 @@ static void draw_brief(void){
  body(118,367,742,177,wide(c->briefing),18,C_WHITE);
  rect(120,566,742,137,C_PANEL2,9);label(140,588,672,L"YOUR OBJECTIVE");
  body(140,625,679,65,c->guide?wide(c->guide->first_objective):L"Read the records. Test each statement. Follow a lead. Accuse only with evidence.",17,C_WHITE);
- card(935,294,414,440,L"PERSONS OF INTEREST");
+ card(935,294,414,440,L"CASE PERSONNEL");
+ const VictimProfile *victim=victim_profile(game.active_case->id);
+ int suspect_y=367,suspect_step=108;
+ if(victim){
+  draw_character_portrait(962,360,68,74,game.active_case->id,0);
+  label(1047,360,278,L"VICTIM FILE");
+  title(1047,382,278,victim->name,19);
+  body(1047,408,278,25,victim->role,15,C_MUTED);
+  line(961,445,362,C_EDGE);
+  label(962,457,362,L"PERSONS OF INTEREST");
+  suspect_y=483;suspect_step=78;
+ }
  for(size_t i=0;i<c->suspect_count && i<3;i++){
-  const TleSuspect *p=&c->suspects[i];int y=367+(int)i*108;
-  draw_portrait(962,y,78,85,p);
-  title(1058,y+13,265,wide(p->name),19);
-  body(1058,y+45,265,32,wide(p->role),15,C_MUTED);
+  const TleSuspect *p=&c->suspects[i];int y=suspect_y+(int)i*suspect_step;
+  if(victim){
+   draw_portrait(962,y,58,63,p);
+   title(1040,y+6,285,wide(p->name),19);
+   body(1040,y+32,285,28,wide(p->role),15,C_MUTED);
+  }else{
+   draw_portrait(962,y,78,85,p);
+   title(1058,y+13,265,wide(p->name),19);
+   body(1058,y+45,265,32,wide(p->role),15,C_MUTED);
+  }
  }
  button(845,779,235,51,L"BACK TO CASE FILES",A_CASES,0);
  button(1104,779,244,51,L"BEGIN INVESTIGATION",A_INVESTIGATE,1);footer();

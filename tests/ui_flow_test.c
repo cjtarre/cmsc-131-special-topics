@@ -32,9 +32,19 @@ int main(void)
     CHECK(!portrait_path(0,1) && !portrait_path(4,1) && !portrait_path(1,-1) && !portrait_path(1,4),
           "invalid portrait identifiers have no asset path");
     CHECK(!portrait_bitmap(4,1) && !portrait_bitmap(1,4),"invalid portrait identifiers cannot load assets");
+    const VictimProfile *v1=victim_profile(1),*v2=victim_profile(2),*v3=victim_profile(3);
+    CHECK(v1 && v2 && v3 && wcscmp(v1->name,L"Dr. Elena Santos")==0 &&
+          wcscmp(v2->name,L"Clara Mendoza")==0 && wcscmp(v3->name,L"Isla Santos")==0,
+          "each briefing maps to its own victim");
+    CHECK(v1 && v2 && v3 && wcscmp(v1->role,L"Laboratory director")==0 &&
+          wcscmp(v2->role,L"Production director")==0 && wcscmp(v3->role,L"Gallery researcher")==0,
+          "victim roles match the case roster");
+    CHECK(!victim_profile(0) && !victim_profile(4),"unknown cases have no victim profile");
     tle_game_init(&game);
     action(A_CASE_BASE);
     CHECK(view==V_BRIEF && game.active_case==&tle_after_hours,"case action opens briefing");
+    CHECK(content()->suspect_count==3 && !tle_case_suspect(game.active_case,0),
+          "victim remains outside the selectable suspect roster");
     CHECK(claim_count()==0 && evidence_count()==1,"opening holds the first statement until the question is asked");
     action(A_ANALYSIS);
     CHECK(view==V_SUSPECTS && game.screen==TLE_INVESTIGATION,"board directs new players to the first interview");
