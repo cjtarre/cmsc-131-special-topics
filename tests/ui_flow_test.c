@@ -126,16 +126,19 @@ int main(void)
     action(A_SUSPECT_BASE);action(A_REPORT);
     CHECK(view==V_ENDING && game.report.outcome==TLE_INCORRECT_SUSPECT && !(completed_cases&1u),
           "wrong accusation leaves the case open");
+    CHECK(!closed_subject() && resolved_count()==0,"wrong verdict exposes no final determination or resolved progress");
     action(A_RETRY);
     CHECK(view==V_ANALYSIS && game.link_count==4,"retry preserves all evidence links");
     action(A_ACCUSATION);action(A_SUSPECT_BASE+1);action(A_LINK_BASE+1);action(A_LINK_BASE+2);action(A_REPORT);
     CHECK(view==V_ENDING && game.report.outcome==TLE_CORRECT_WEAK && !(completed_cases&1u),
           "weak argument leads to an open case");
+    CHECK(!closed_subject() && resolved_count()==0,"weak verdict exposes no final determination or resolved progress");
     action(A_RETRY);action(A_ACCUSATION);action(A_SUSPECT_BASE+1);action(A_LINK_BASE+1);action(A_LINK_BASE+2);action(A_LINK_BASE+3);action(A_REPORT);
     CHECK(view==V_ENDING && game.report_ready,"submit action opens the narrative ending");
     CHECK(game.report.outcome==TLE_CORRECT_STRONG && (completed_cases&1u),"strong result closes the case");
-    action(A_OPEN_REPORT);CHECK(view==V_REPORT,"report is optional from ending");
-    action(A_ENDING);CHECK(view==V_ENDING,"report can return to conclusion");
+    CHECK(closed_subject() && closed_subject()->id==2 && resolved_count()==1,"closed case reveals accepted suspect and updates progress");
+    action(A_OPEN_REPORT);CHECK(view==V_REPORT && stamp_progress==100,"optional report stops stamp animation");
+    action(A_ENDING);CHECK(view==V_ENDING && stamp_progress==100,"report returns to settled conclusion without replaying stamp");
     action(A_CASES);CHECK(view==V_CASES && (completed_cases&1u),"archive retains case closure in this session");
     action(A_ANALYSIS);action(A_OPEN_REPORT);
     CHECK(view==V_REPORT && game.report.selected_count==3,"report navigation opens existing snapshot");

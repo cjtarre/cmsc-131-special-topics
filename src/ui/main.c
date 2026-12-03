@@ -20,6 +20,7 @@
 #define H 900
 #define MAX_HITS 180
 #define FOLDER_TIMER 1
+#define STAMP_TIMER 2
 
 typedef struct { RECT bounds; int action; } Hit;
 static Hit hits[MAX_HITS];
@@ -65,6 +66,7 @@ static uint64_t answered_questions;
 static int active_question=-1;
 static size_t interview_page;
 static unsigned completed_cases;
+static int stamp_progress=100;
 static char board_notice[240];
 enum Action {
  A_NONE=0,A_START,A_MENU,A_FOLDER_OPEN,A_FOLDER_CLOSE,A_READ_MEMO,A_CASES,A_BRIEF,
@@ -288,6 +290,13 @@ static void rect(int x,int y,int w,int h,COLORREF color,int rad) {
   SelectObject(dc,ob); SelectObject(dc,op);
   DeleteObject(brush);DeleteObject(pen);
 }
+/* Layered soft shadows: no image files, alpha library or extra linker flags. */
+static void shadow(int x,int y,int w,int h,int rad,int depth){
+ if(high_contrast)return;
+ rect(x-2,y+depth-1,w+8,h+7,RGB(15,20,22),rad+5);
+ rect(x,y+depth,w+5,h+4,RGB(12,17,19),rad+3);
+ rect(x+2,y+depth,w+1,h+1,RGB(9,13,15),rad+1);
+}
 static void border(int x,int y,int w,int h,COLORREF color,int rad) {
   color=high_contrast?RGB(255,255,255):color;
   HPEN pen=CreatePen(PS_SOLID,1,color);
@@ -339,6 +348,7 @@ static void add_hit(int x,int y,int w,int h,int action){
 }
 static void button(int x,int y,int w,int h,const wchar_t*s,int action,int primary){
   COLORREF bg=primary?C_GOLD:C_PANEL2;
+  if(primary)shadow(x,y,w,h,10,3);
   rect(x,y,w,h,bg,10);
   if(!primary)border(x,y,w,h,C_EDGE,10);
   text(x+15,y,w-30,h,s,15,1,primary?C_BG:C_WHITE,
@@ -346,6 +356,7 @@ static void button(int x,int y,int w,int h,const wchar_t*s,int action,int primar
   add_hit(x,y,w,h,action);
 }
 static void card(int x,int y,int w,int h,const wchar_t*s){
+  shadow(x,y,w,h,13,5);
   rect(x,y,w,h,C_PANEL,13);border(x,y,w,h,C_EDGE,13);
   label(x+23,y+19,w-46,s);
   line(x+23,y+53,w-46,C_EDGE);
@@ -377,6 +388,7 @@ static HBITMAP portrait_bitmap(int case_id,int32_t person_id){
  return portrait_cache[slot];
 }
 static void draw_portrait(int x,int y,int w,int h,const TleSuspect *p){
+ if(w>=110 && h>=100)shadow(x,y,w,h,0,3);
  rect(x,y,w,h,C_PANEL2,0);
  HBITMAP image=p && game.active_case && !high_contrast?portrait_bitmap(game.active_case->id,p->id):NULL;
  BITMAP info={0};
@@ -896,6 +908,7 @@ static void draw_report(void){
  workspace(5,L"CASE FILE / FINAL REPORT",L"Case Report",
   r->outcome==TLE_CORRECT_STRONG?L"Review the filed accusation, evidence assessment, and explanation. Save a text copy for your records.":
   L"Review your submitted links. The full explanation is available once the case closes.");
+ shadow(305,270,1104,129,12,5);
  rect(305,270,1104,129,C_PANEL2,12);border(305,270,1104,129,C_GOLD,12);
  label(329,297,990,L"INVESTIGATION / ASSESSED");title(328,330,1030,verdict,29);
  card(305,425,488,338,L"FILED ACCUSATION");label(329,493,430,L"ACCUSED PERSON");
@@ -932,21 +945,88 @@ static void draw_report(void){
  button(805,786,292,52,L"SAVE REPORT (.txt)",A_EXPORT,0);
  button(1115,786,294,52,r->outcome==TLE_CORRECT_STRONG?L"RETURN TO ARCHIVE":L"CONTINUE INVESTIGATION",r->outcome==TLE_CORRECT_STRONG?A_CASES:A_RETRY,1);
 }
+/* Only a completed, accepted report can reveal the final determination. */
+static const TleSuspect *closed_subject(void){
+ const TleReportSnapshot *r=&game.report;
+ if(!game.report_ready || r->outcome!=TLE_CORRECT_STRONG)return NULL;
+ return tle_case_suspect(r->case_info,r->accused_id);
+}
+static size_t resolved_count(void){
+ size_t n=0;for(size_t i=0;i<tle_case_count() && i<3;i++)if(completed_cases&(1u<<i))n++;
+ return n;
+}
+static void ending_texture(void){
+ if(high_contrast)return;
+ /* A barely visible ledger pattern, confined to the stamp area. */
+ int saved=SaveDC(dc);if(!saved)return;
+ IntersectClipRect(dc,286,152,1154,282);
+ HPEN pen=CreatePen(PS_SOLID,1,RGB(26,33,34));
+ HGDIOBJ old=SelectObject(dc,pen);
+ for(int x=286;x<1350;x+=27){MoveToEx(dc,x,152,NULL);LineTo(dc,x-104,282);}
+ SelectObject(dc,old);DeleteObject(pen);RestoreDC(dc,saved);
+}
+static void draw_stamp(void){
+ /* One short settling motion on a new successful submission. Returning from
+    the report does not replay it. The stamp remains visible throughout. */
+ float remaining=(100-stamp_progress)/100.0f;
+ float zoom=1.0f+0.10f*remaining;
+ int y=218-(int)(12*remaining);
+ int saved=SaveDC(dc),transformed=0;
+ if(saved && SetGraphicsMode(dc,GM_ADVANCED)){
+  XFORM xf={0.994522f*zoom,-0.104528f*zoom,0.104528f*zoom,0.994522f*zoom,720.0f,(FLOAT)y};
+  transformed=SetWorldTransform(dc,&xf)!=0;
+ }
+ if(!transformed && saved){RestoreDC(dc,saved);saved=0;}
+ int x=transformed?0:720;int cy=transformed?0:y;
+ border(x-230,cy-51,460,102,C_GOLD,5);
+ border(x-222,cy-43,444,86,C_GOLD,3);
+ text(x-216,cy-36,432,47,L"CASE CLOSED",36,1,C_GOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+ text(x-216,cy+14,432,24,L"CAMPUS RECORDS OFFICE",12,1,C_GOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+ if(saved)RestoreDC(dc,saved);
+}
+static void draw_closed_ending(void){
+ const TleSuspect *p=closed_subject();const TleCaseContent *c=content();
+ size_t count=resolved_count(),total=tle_case_count();if(total>3)total=3;
+ ending_texture();draw_stamp();
+ text(218,291,1004,56,L"The truth is on record.",42,1,C_WHITE,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+ text(218,350,1004,26,L"INVESTIGATION COMPLETE / FINDINGS ACCEPTED",14,1,C_MINT,DT_CENTER|DT_SINGLELINE);
+ card(218,391,1004,264,L"FINAL DETERMINATION");
+ draw_portrait(243,465,128,140,p);
+ text(390,466,290,43,p?wide(p->name):L"Accused person",26,1,C_WHITE,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+ body(390,515,290,42,p?wide(p->role):L"",16,C_MUTED);
+ body(390,563,290,60,L"Responsible for the incident",17,C_GOLD);
+ rect(693,461,1,164,C_EDGE,0);
+ label(717,465,477,L"CASE RESOLUTION");
+ const wchar_t *story=game.active_case==&tle_after_hours?
+  L"Alex's lie hid an unauthorized visit. Jamie's account held up. Their verified alibis cleared them. Sam's account did not fit the records.\n\nThe file is closed and forwarded to the authorities.":
+  c && c->epilogue?wide(c->epilogue):L"Your findings have been accepted. The case file is closed and returned to the archive.";
+ body(717,493,477,145,story,16,C_WHITE);
+ wchar_t progress[96];swprintf(progress,96,L"%zu OF %zu CASES RESOLVED",count,total);
+ text(218,671,1004,24,progress,14,1,C_GOLD,DT_CENTER|DT_SINGLELINE);
+ for(size_t i=0;i<total;i++){
+  int w=170,gap=12,x=720-((int)total*w+((int)total-1)*gap)/2+(int)i*(w+gap);
+  int done=(completed_cases&(1u<<i))!=0;wchar_t item[64];
+  swprintf(item,64,L"CASE %03d / %ls",tle_case_at(i)->id,done?L"CLOSED":L"OPEN");
+  rect(x,702,w,38,done?C_PANEL2:C_PANEL,7);border(x,702,w,38,done?C_MINT:C_EDGE,7);
+  text(x+7,702,w-14,38,item,12,1,done?C_MINT:C_MUTED,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+ }
+ text(218,748,1004,25,count==total?L"Every file has found its answer.":L"One truth uncovered. The archive awaits.",15,0,C_MUTED,DT_CENTER|DT_SINGLELINE);
+ button(218,781,267,52,L"VIEW CASE REPORT",A_OPEN_REPORT,0);
+ button(906,781,316,52,L"RETURN TO ARCHIVE",A_CASES,1);
+}
 static void draw_ending(void){
  const TleReportSnapshot *r=&game.report;
- const TleCaseContent *c=content();
- int closed=r->outcome==TLE_CORRECT_STRONG;
  rect(0,0,W,H,C_BG,0);header(case_heading());
  label(92,126,1160,L"CAMPUS RECORDS OFFICE / INVESTIGATION OUTCOME");
+ if(r->outcome==TLE_CORRECT_STRONG && game.report_ready){draw_closed_ending();footer();return;}
+ /* Identical public presentation for both unsuccessful outcomes. */
  title(90,169,1200,outcome_heading(r->outcome),43);
- body(94,236,1240,44,closed?L"The evidence tells a complete story.":L"The office cannot close the file on this argument.",18,C_MUTED);
+ body(94,236,1240,44,L"The office cannot close the file on this argument.",18,C_MUTED);
  card(218,306,1004,423,L"MEMORANDUM / FINAL REVIEW");
- status(247,386,300,closed?L"FINDINGS ACCEPTED":L"FURTHER REVIEW REQUIRED",closed?C_MINT:C_GOLD);
- const wchar_t *message=closed?(c->epilogue?wide(c->epilogue):L"Your findings have been accepted. The case file is closed and returned to the archive."):
-  open_case_guidance();
- body(247,442,938,270,message,closed?21:19,C_WHITE);
+ status(247,386,300,L"FURTHER REVIEW REQUIRED",C_GOLD);
+ body(247,442,938,270,open_case_guidance(),19,C_WHITE);
  button(218,769,267,52,L"VIEW CASE REPORT",A_OPEN_REPORT,0);
- button(906,769,316,52,closed?L"RETURN TO CASE ARCHIVE":L"CONTINUE INVESTIGATION",closed?A_CASES:A_RETRY,1);
+ button(906,769,316,52,L"CONTINUE INVESTIGATION",A_RETRY,1);
  footer();
 }
 static void draw_help(void){
@@ -999,6 +1079,7 @@ static void change_view(enum View next){
   return;
  }
  if(view==V_FOLDER_OPEN && next!=V_FOLDER_OPEN)KillTimer(hwnd,FOLDER_TIMER);
+ if(view==V_ENDING && next!=V_ENDING){KillTimer(hwnd,STAMP_TIMER);stamp_progress=100;}
  view=next;keyboard_focus=-1;
  if(next!=V_FOLDER_OPEN)folder_progress=100;
  if(next==V_HOME)game.screen=TLE_MENU;
@@ -1262,7 +1343,14 @@ static void action(int a){
   }
   if(game.report.outcome==TLE_CORRECT_STRONG)
    for(size_t i=0;i<tle_case_count() && i<3;i++)if(tle_case_at(i)==game.active_case)completed_cases|=1u<<i;
-  report_scroll=0;notice("");change_view(V_ENDING);break;
+  report_scroll=0;notice("");change_view(V_ENDING);
+  stamp_progress=100;
+  if(game.report.outcome==TLE_CORRECT_STRONG && !high_contrast){
+   stamp_progress=0;
+   if(!SetTimer(hwnd,STAMP_TIMER,16,NULL))stamp_progress=100;
+   refresh();
+  }
+  break;
  }
  case A_QPREV:if(interview_page)interview_page--;refresh();break;
  case A_QNEXT:if((interview_page+1)*4<interview_choices(person(),0,NULL,0))interview_page++;refresh();break;
@@ -1372,6 +1460,7 @@ static LRESULT CALLBACK wndproc(HWND window,UINT msg,WPARAM wp,LPARAM lp){
  case WM_PAINT:paint(window);return 0;
  case WM_TIMER:
   if(wp==FOLDER_TIMER){folder_progress+=9;if(folder_progress>=100){folder_progress=100;KillTimer(window,FOLDER_TIMER);}refresh();}
+  else if(wp==STAMP_TIMER){stamp_progress+=10;if(stamp_progress>=100){stamp_progress=100;KillTimer(window,STAMP_TIMER);}refresh();}
   return 0;
  case WM_MOUSEMOVE:{int h=hit_test(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));hot=h;
   SetCursor(LoadCursorW(NULL,h>=0?IDC_HAND:IDC_ARROW));return 0;}
@@ -1391,7 +1480,7 @@ static LRESULT CALLBACK wndproc(HWND window,UINT msg,WPARAM wp,LPARAM lp){
   else if(view==V_REPORT && (wp==VK_PRIOR || wp==VK_UP))action(A_RUP);
   return 0;
  case WM_DESTROY:
-  KillTimer(window,FOLDER_TIMER);
+  KillTimer(window,FOLDER_TIMER);KillTimer(window,STAMP_TIMER);
   for(int i=0;i<3;i++)if(portrait_cache[i])DeleteObject(portrait_cache[i]);
   for(int a=0;a<2;a++)for(int b=0;b<2;b++)for(int i=0;i<101;i++)if(fonts[a][b][i])DeleteObject(fonts[a][b][i]);
   PostQuitMessage(0);return 0;
