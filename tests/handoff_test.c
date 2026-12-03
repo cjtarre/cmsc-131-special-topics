@@ -16,6 +16,10 @@ int main(void)
     char error[200];
     char text[8] = "old";
     TleCaseInfo changed = tle_sample_case;
+    const TleCaseInfo pending_fixture = {
+        .id=98, .title="Pending case fixture", .focus="Test readiness",
+        .status="Fixture", .content=NULL, .story=NULL
+    };
     TleCaseContent content = *changed.content;
     TleGame game;
     TleGame before;
@@ -30,8 +34,8 @@ int main(void)
 
     check(tle_case_validate(&tle_sample_case, error, sizeof(error)) == TLE_CASE_READY,
           "complete sample case validates");
-    check(tle_case_validate(&tle_final_bow, error, sizeof(error)) == TLE_CASE_PENDING,
-          "unwritten production case stays pending");
+    check(tle_case_validate(&pending_fixture, error, sizeof(error)) == TLE_CASE_PENDING,
+          "metadata-only fixture stays pending");
     check(tle_case_validate(NULL, NULL, 0) == TLE_CASE_INVALID, "null case");
     check(tle_case_suspect(&tle_sample_case, 2) != NULL, "suspect lookup");
     check(tle_case_claim(&tle_sample_case, 999, 0) == NULL, "unknown claim");

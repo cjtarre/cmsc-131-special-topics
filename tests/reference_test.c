@@ -16,6 +16,11 @@ int main(void)
     TleClaim claim = {1, TLE_ENTRY, 1, 1, 540, 600, 0, 0};
     TleEvidence evidence = {1, TLE_ENTRY, 1, 1, 582, 582, 0, 0};
     TleGame game;
+    /* Metadata-only storage tests must not depend on unfinished production cases. */
+    const TleCaseInfo pending_fixture = {
+        .id=98, .title="Pending storage fixture", .focus="Test storage",
+        .status="Fixture", .content=NULL, .story=NULL
+    };
     char error[100];
     check(tle_evaluate_link_reference(&claim, &evidence) == TLE_SUPPORTS, "entry inside claim window");
     claim.negated = 1;
@@ -53,7 +58,8 @@ int main(void)
     tle_game_init(&game);
     check(game.screen == TLE_MENU && game.link_count == 0, "initial state");
     check(!tle_game_select_case(&game, 99), "out-of-range case");
-    check(tle_game_select_case(&game, 1), "select metadata-only case");
+    check(tle_game_select_case(&game, 1), "select second catalog case");
+    game.active_case = &pending_fixture;
     check(tle_game_put_link(&game, (TleLink){1,1,TLE_CONTRADICTS}), "add link");
     check(tle_game_put_link(&game, (TleLink){1,1,TLE_SUPPORTS}) &&
           game.link_count == 1 && game.links[0].interpretation == TLE_SUPPORTS,
@@ -65,6 +71,7 @@ int main(void)
     tle_game_select_case(&game, 2);
     check(game.link_count == 0 && !game.reveal_unlocked && !game.report_ready,
           "case switch resets investigation");
+    game.active_case = &pending_fixture;
     {
         int filled = 1;
         for (int i = 1; i <= TLE_MAX_LINKS; ++i) {
