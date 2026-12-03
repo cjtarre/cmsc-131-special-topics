@@ -43,11 +43,11 @@ static const COLORREF C_FOLDER=RGB(142,111,68), C_FOLDER_LIGHT=RGB(169,134,83);
 static int high_contrast;
 
 enum View { V_HOME,V_FOLDER_CLOSED,V_FOLDER_OPEN,V_MEMO,V_CASES,V_BRIEF,
- V_ARCHIVE,V_ANALYSIS,V_SUSPECTS,V_RESPONSE,V_ACCUSATION,V_REPORT,V_HELP,V_UNAVAILABLE,V_LINKS };
+ V_ARCHIVE,V_ANALYSIS,V_SUSPECTS,V_RESPONSE,V_ACCUSATION,V_REPORT,V_HELP,V_UNAVAILABLE,V_LINKS,V_ENDING };
 static enum View view=V_HOME;
 static int evidence,claim,interpretation=TLE_CONTRADICTS,suspect;
 static size_t evidence_page,claim_page,link_page;
-enum LinkStep { LINK_EVIDENCE,LINK_STATEMENT,LINK_INTERPRETATION,LINK_REVIEW,LINK_SAVED };
+enum LinkStep { LINK_EVIDENCE,LINK_COMPARE,LINK_SAVED };
 static enum LinkStep link_step=LINK_EVIDENCE;
 static int evidence_chosen,statement_chosen,interpretation_chosen;
 static TleLink last_saved_link;
@@ -55,14 +55,21 @@ static int last_saved_valid;
 static int selected[TLE_MAX_LINKS];
 static int report_scroll,report_max;
 static int32_t dialogue_person_id;
+static const TleDialogue *active_dialogue;
+static int dialogue_is_reveal;
+static int intro_review_needed;
+static uint64_t answered_questions;
+static int active_question=-1;
+static unsigned completed_cases;
 static char board_notice[240];
 enum Action {
  A_NONE=0,A_START,A_MENU,A_FOLDER_OPEN,A_FOLDER_CLOSE,A_READ_MEMO,A_CASES,A_BRIEF,
  A_INVESTIGATE,A_ANALYSIS,A_SUSPECTS,A_RESPONSE,A_ACCUSATION,A_REPORT,A_HELP,
  A_UNAVAILABLE,A_OPEN_REPORT,A_WIZARD_NEXT,A_WIZARD_BACK,A_NEW_LINK,A_ANALYZE_RECORD,A_EDIT_LINK,A_SAVE_LINK,A_ASK,A_MANAGE,A_REMOVE,A_EXPORT,A_EPREV,A_ENEXT,
  A_CPREV,A_CNEXT,A_LPREV,A_LNEXT,A_RUP,A_RDOWN,A_SEARCH,A_NOTEBOOK,A_DISPLAY,A_TIMER,
+ A_ENDING,A_RETRY,A_COMPARE_ACCOUNT,A_REVISE_SAVED,A_MEET_OTHERS,
  A_EVIDENCE_BASE=1000,A_CLAIM_BASE=2000,A_INTERPRET_BASE=3000,
- A_SUSPECT_BASE=4000,A_LINK_BASE=5000,A_CASE_BASE=6000
+ A_SUSPECT_BASE=4000,A_LINK_BASE=5000,A_CASE_BASE=6000,A_QUESTION_BASE=7000,A_TOPIC_BASE=8000
 };
 static const wchar_t *interp_names[]={L"SUPPORTS",L"CONTRADICTS",L"INSUFFICIENT"};
 static void refresh(void);
@@ -82,6 +89,27 @@ static const wchar_t *wide(const char *text) {
  return out;
 }
 static const TleCaseContent *content(void){return game.active_case?game.active_case->content:NULL;}
+static int question_available(size_t i){
+ const TleCaseContent *c=content();
+ return c && i<c->question_count && (!c->questions[i].reveal_only || game.reveal_unlocked);
+}
+static int question_answered(size_t i){
+ return question_available(i) && ((answered_questions & (UINT64_C(1)<<i)) || content()->questions[i].recorded_on_reveal);
+}
+static int claim_discovered(int32_t id){
+ const TleCaseContent *c=content();
+ if(!tle_case_claim(game.active_case,id,game.reveal_unlocked))return 0;
+ for(size_t i=0;i<c->question_count;i++)if(c->questions[i].claim_id==id)return question_answered(i);
+ return 1; /* cases without interactive question data retain their normal flow */
+}
+static int topic_available(size_t i){
+ const TleCaseContent *c=content();
+ if(!c || i>=c->link_dialogue_count || !game.reveal_unlocked)return 0;
+ for(size_t j=0;j<game.link_count;j++)
+  if(game.links[j].claim_id==c->link_dialogues[i].link.claim_id &&
+     game.links[j].evidence_id==c->link_dialogues[i].link.evidence_id)return 1;
+ return 0;
+}
 static size_t evidence_count(void){
  const TleCaseContent *c=content();size_t n=0;
  if(c)for(size_t i=0;i<c->evidence_count;i++)
@@ -91,7 +119,7 @@ static size_t evidence_count(void){
 static size_t claim_count(void){
  const TleCaseContent *c=content();size_t n=0;
  if(c)for(size_t i=0;i<c->claim_count;i++)
-  if(tle_case_claim(game.active_case,c->claims[i].record.id,game.reveal_unlocked))n++;
+  if(claim_discovered(c->claims[i].record.id))n++;
  return n;
 }
 static const TleEvidenceCard *evidence_at(size_t index){
@@ -106,7 +134,7 @@ static const TleClaimCard *claim_at(size_t index){
  const TleCaseContent *c=content();size_t n=0;
  if(c)for(size_t i=0;i<c->claim_count;i++){
   const TleClaimCard *c1=tle_case_claim(game.active_case,c->claims[i].record.id,game.reveal_unlocked);
-  if(c1 && n++==index)return c1;
+  if(c1 && claim_discovered(c1->record.id) && n++==index)return c1;
  }
  return NULL;
 }
@@ -117,17 +145,89 @@ static const TleSuspect *person(void){
 static int intro_active(void){
  const TleCaseContent *c=content();return c && c->guide && !game.reveal_unlocked;
 }
+static int32_t claim_speaker(const TleClaimCard *claim_card){
+ const TleCaseContent *c=content();
+ if(c && claim_card->record.kind==TLE_IDENTITY)
+  for(size_t i=0;i<c->link_dialogue_count;i++)
+   if(c->link_dialogues[i].link.claim_id==claim_card->record.id)
+    return c->link_dialogues[i].dialogue.suspect_id;
+ return claim_card->record.person_id;
+}
+/* Readiness measures exploration, not the answer key or link correctness. */
+static int can_accuse(void){
+ const TleCaseContent *c=content();
+ if(!c || intro_active() || game.link_count<TLE_MIN_ARGUMENT_LINKS)return 0;
+ if(game.active_case!=&tle_after_hours)return 1;
+ size_t covered=0,records=0;
+ int32_t seen_evidence[TLE_MAX_LINKS];
+ for(size_t i=0;i<c->suspect_count;i++){
+  for(size_t j=0;j<game.link_count;j++){
+   const TleClaimCard *cl=tle_case_claim(game.active_case,game.links[j].claim_id,game.reveal_unlocked);
+   if(cl && cl->reveal_only && cl->record.kind!=TLE_IDENTITY && claim_speaker(cl)==c->suspects[i].id){covered++;break;}
+  }
+ }
+ for(size_t i=0;i<game.link_count;i++){
+  const TleClaimCard *cl=tle_case_claim(game.active_case,game.links[i].claim_id,game.reveal_unlocked);
+  const TleEvidenceCard *ev=tle_case_evidence(game.active_case,game.links[i].evidence_id,game.reveal_unlocked);
+  if(!cl || !cl->reveal_only || cl->record.kind==TLE_IDENTITY || !ev || !ev->reveal_only)continue;
+  size_t j=0;while(j<records && seen_evidence[j]!=ev->record.id)j++;
+  if(j==records)seen_evidence[records++]=ev->record.id;
+ }
+ return covered==c->suspect_count && records>=3;
+}
+static const char *accusation_readiness_hint(void){
+ if(intro_active())return "Follow the first lead before preparing an accusation.";
+ if(game.active_case==&tle_after_hours)return "Test each suspect's later account of that evening. Use at least three different records from the expanded file.";
+ return "Create at least two evidence links before preparing an accusation.";
+}
+static const wchar_t *outcome_heading(TleOutcome outcome){
+ return outcome==TLE_CORRECT_STRONG?L"Case Closed":L"The Case Remains Open";
+}
+static const wchar_t *open_case_guidance(void){
+ return L"The submitted findings are not sufficient to close this case.\n\nBefore resubmitting, consider:\n- Where was each suspect during the incident?\n- Which statements do the records support or contradict?\n- Does your argument account for other suspects?\n\nYour saved links are still available.";
+}
 static int32_t first_suspect_id(void){
  const TleCaseContent *c=content();
  const TleClaimCard *first=c && c->guide?tle_case_claim(game.active_case,c->guide->first_claim_id,0):NULL;
  return first?first->record.person_id:0;
+}
+static int first_account_collected(void){
+ const TleCaseContent *c=content();
+ return !c || !c->guide || claim_discovered(c->guide->first_claim_id);
+}
+static int32_t next_unheard_suspect(void){
+ const TleCaseContent *c=content();
+ if(!c || !c->question_count)return 0;
+ for(size_t i=0;i<c->suspect_count;i++){
+  int collected=0;
+  for(size_t j=0;j<c->claim_count;j++)
+   if(c->claims[j].reveal_only && c->claims[j].record.kind!=TLE_IDENTITY && claim_speaker(&c->claims[j])==c->suspects[i].id && claim_discovered(c->claims[j].record.id))collected=1;
+  if(!collected)return c->suspects[i].id;
+ }
+ return 0;
 }
 static void notice(const char *message){
  snprintf(board_notice,sizeof(board_notice),"%s",message?message:"");refresh();
 }
 static const wchar_t *current_objective(void){
  const TleCaseContent *c=content();
- return c && c->guide?wide(intro_active()?c->guide->first_objective:c->guide->next_objective):L"CASE FILE / EVIDENCE BOARD";
+ if(!c || !c->guide)return L"Examine accounts and compare them with the records.";
+ if(game.active_case!=&tle_after_hours)return wide(intro_active()?c->guide->first_objective:c->guide->next_objective);
+ if(intro_active()){
+  if(!first_account_collected())return L"Ask Alex when he was in the lab.";
+  if(intro_review_needed)return L"Recheck the time in the entry log.";
+  if(link_step==LINK_SAVED && last_saved_valid)return L"Ask Alex about your finding.";
+  return L"Compare Alex's account with the entry log.";
+ }
+ if(game.report_ready && game.report.outcome==TLE_CORRECT_STRONG)return L"Your investigation is complete.";
+ if(can_accuse())return L"Review your findings. Prepare your accusation when ready.";
+ if(next_unheard_suspect())return L"Ask each suspect where they were that evening.";
+ return L"Check each suspect's later account with different records.";
+}
+static const wchar_t *act_name(void){
+ if(intro_active())return L"ACT I / FIRST DISCREPANCY";
+ if(can_accuse())return L"ACT III / THE LAST ENTRY";
+ return L"ACT II / BEHIND THE STATEMENTS";
 }
 static const wchar_t *case_heading(void){
  static wchar_t text[160];
@@ -274,31 +374,38 @@ static void headline(const wchar_t*eyebrow,const wchar_t*heading,const wchar_t*d
   title(305,158,view==V_LINKS?670:1092,heading,view==V_LINKS?34:39);
   body(307,218,1085,46,desc,16,C_MUTED);
 }
-static const wchar_t* nav_names[]={L"Case Overview",L"Evidence Board",
-                                    L"Suspects & Dialogue",L"Final Accusation",L"Case Report"};
-static const int nav_actions[]={A_BRIEF,A_ANALYSIS,A_SUSPECTS,A_ACCUSATION,A_OPEN_REPORT};
+static const wchar_t* nav_names[]={L"Case Overview",L"Suspect Interviews",
+                                    L"Evidence Board",L"Final Accusation",L"Case Report"};
+static const int nav_actions[]={A_BRIEF,A_SUSPECTS,A_ANALYSIS,A_ACCUSATION,A_OPEN_REPORT};
 static void workspace(int active,const wchar_t*eyebrow,const wchar_t*heading,const wchar_t*desc){
   rect(0,0,W,H,C_BG,0);header(case_heading());
   rect(0,88,266,812,C_SIDE,0);
   label(22,130,223,L"CASE NAVIGATION");
   /* Legacy archive/analysis view indices share the single Evidence Board. */
-  int section=active>1?active-1:active;
+  int section=active==3?1:active==1 || active==2?2:active>3?active-1:active;
   for(int i=0;i<5;i++){
     int y=170+i*59;
     if(section==i){rect(15,y,234,47,C_PANEL2,8);rect(15,y+8,4,29,C_GOLD,2);}
-    int enabled=!(i==3 && intro_active()) && !(i==4 && !game.report_ready);
-    const wchar_t *name=enabled?nav_names[i]:i==3?L"Final Accusation - later":L"Case Report - pending";
+    int enabled=!(i==2 && !first_account_collected()) && !(i==3 && !can_accuse()) && !(i==4 && !game.report_ready);
+    const wchar_t *name=enabled?nav_names[i]:i==2?L"Evidence Board - later":i==3?L"Final Accusation - later":L"Case Report - pending";
     text(32,y+10,208,28,name,15,section==i,
        section==i?C_GOLD:C_MUTED,DT_LEFT|DT_TOP|DT_SINGLELINE);
     if(enabled)add_hit(15,y,234,47,nav_actions[i]);
   }
-  if(game.link_count || !intro_active())button(22,544,222,40,L"Saved links",A_MANAGE,0);
+  rect(15,467,234,196,C_PANEL,8);border(15,467,234,196,C_EDGE,8);
+  label(27,481,210,L"INVESTIGATION JOURNAL");
+  if(game.active_case==&tle_after_hours)text(27,505,210,34,act_name(),12,1,C_GOLD,DT_WORDBREAK);
+  label(27,541,210,L"CURRENT OBJECTIVE");
+  body(27,565,210,62,current_objective(),15,C_WHITE);
+  wchar_t progress[80];swprintf(progress,80,L"%zu statements / %zu findings",claim_count(),game.link_count);
+  body(27,630,210,25,progress,13,C_MUTED);
+  if(first_account_collected() && (game.link_count || !intro_active()))button(22,676,222,40,L"My Findings",A_MANAGE,0);
   if(!intro_active()){
-    label(22,610,222,L"INVESTIGATOR TOOLS");
-    button(22,643,222,34,L"Search clues",A_SEARCH,0);
-    button(22,686,222,34,L"Notebook",A_NOTEBOOK,0);
-    button(22,729,222,34,L"Display settings",A_DISPLAY,0);
-    button(22,772,222,34,L"Timer",A_TIMER,0);
+    label(22,732,222,L"INVESTIGATOR TOOLS");
+    button(22,758,106,34,L"Search",A_SEARCH,0);
+    button(138,758,106,34,L"Notebook",A_NOTEBOOK,0);
+    button(22,800,106,34,L"Display",A_DISPLAY,0);
+    button(138,800,106,34,L"Timer",A_TIMER,0);
   }
   headline(eyebrow,heading,desc);
 }
@@ -317,7 +424,7 @@ static void draw_home(void){
   card(787,119,572,652,L"ARCHIVE / CONFIDENTIAL");
   label(822,222,496,L"CASE 001");
   title(822,258,515,L"After Hours",37);
-  body(822,327,497,109,L"A late-night laboratory entry conflicts with a witness statement. Three people were near the scene. The archive holds the rest.",18,C_MUTED);
+  body(822,327,497,109,L"A supervisor is dead. An entry log contradicts the first account. Start with the record.",18,C_MUTED);
   for(int i=0;i<3;i++){
     int x=822+i*162;rect(x,472,145,170,C_PANEL2,8);border(x,472,145,170,C_EDGE,8);
     serif(x+39,506,94,110,i==0?L"I":i==1?L"II":L"III",64,i==0?C_GOLD:C_MUTED);
@@ -330,7 +437,7 @@ static void paper_contents(int y,int opened){
   text(497,y+51,436,25,L"CONFIDENTIAL MEMORANDUM",15,1,C_INK,DT_LEFT);
   text(497,y+83,440,25,L"REFERENCE / TLE-001",13,1,C_INK,DT_LEFT);
   if(opened){
-    body(498,y+125,430,109,L"Three unresolved cases have been flagged. Examine the records and follow the evidence.",16,C_INK);
+    body(498,y+125,430,109,L"Three files await review. Read the records. Find what does not fit.",16,C_INK);
     line(498,y+256,316,RGB(174,111,90));
   }
 }
@@ -375,9 +482,9 @@ static void draw_memo(void){
   text(345,439,742,25,L"SUBJECT: THREE UNRESOLVED CASES",14,0,C_INK,DT_LEFT);
   text(345,483,740,26,L"Investigator,",18,1,C_INK,DT_LEFT);
   body(345,518,743,198,
-     L"Three incidents have been flagged for review. Each file contains witness statements and evidence records that do not fully agree.\n\n"
-     L"Your task is to examine the records, compare the claims, and find the contradictions. Do not trust a statement merely because it sounds certain.\n\n"
-     L"A single entry may change everything.",17,C_INK);
+     L"Three campus incidents await review.\n\n"
+     L"Interview the people involved. Compare their statements with records. Follow discrepancies and submit an accusation backed by two or three findings.\n\n"
+     L"A lie is a lead. It is not a verdict.",17,C_INK);
   text(345,711,730,29,L"— Campus Records Office",17,1,C_INK,DT_LEFT);
   button(646,786,220,49,L"BACK TO FOLDER",A_FOLDER_CLOSE,0);
   button(888,786,260,49,L"OPEN CASE ARCHIVE",A_CASES,1);
@@ -404,8 +511,8 @@ static void draw_cases(void){
   body(x+25,462,367,80,wide(c->focus),16,C_MUTED);
   line(x+25,546,368,C_EDGE);
   body(x+25,575,360,52,L"3 suspects / Evidence / Statements",16,C_WHITE);
-  status(x+25,633,190,c->content?L"READY TO OPEN":L"IN PREPARATION",c->content?C_MINT:C_MUTED);
-  button(x+223,674,169,46,c->content?L"OPEN CASE FILE":L"VIEW STATUS",A_CASE_BASE+(int)i,c->content!=NULL);
+  status(x+25,633,190,(completed_cases&(1u<<i))?L"CASE CLOSED":c->content?L"READY TO OPEN":L"IN PREPARATION",c->content?C_MINT:C_MUTED);
+  button(x+223,674,169,46,(completed_cases&(1u<<i))?L"REPLAY CASE":c->content?L"OPEN CASE FILE":L"VIEW STATUS",A_CASE_BASE+(int)i,c->content!=NULL);
  }
  button(73,780,198,49,L"BACK TO MEMO",A_READ_MEMO,0);footer();
 }
@@ -423,7 +530,7 @@ static void draw_brief(void){
  label(966,375,344,L"PERSONS OF INTEREST");
  for(size_t i=0;i<c->suspect_count && i<3;i++)
   body(965,419+(int)i*58,337,52,wide(c->suspects[i].name),20,C_WHITE);
- label(966,635,344,L"ONE SCRIPTED FOLLOW-UP");
+ label(966,635,344,L"EVIDENCE-BASED INTERVIEWS");
  button(845,779,235,51,L"BACK TO CASE FILES",A_CASES,0);
  button(1104,779,244,51,L"BEGIN INVESTIGATION",A_INVESTIGATE,1);footer();
 }
@@ -433,100 +540,81 @@ static int wizard_ready(void){
         interpretation>=TLE_SUPPORTS && interpretation<=TLE_INSUFFICIENT;
 }
 static int wizard_can_advance(void){
- if(link_step==LINK_EVIDENCE)return evidence_chosen && evidence_at((size_t)evidence)!=NULL;
- if(link_step==LINK_STATEMENT)return statement_chosen && claim_at((size_t)claim)!=NULL;
- if(link_step==LINK_INTERPRETATION)return interpretation_chosen && interpretation>=0 && interpretation<=2;
- return 0;
+ return link_step==LINK_EVIDENCE && evidence_chosen && evidence_at((size_t)evidence)!=NULL;
 }
 static void wizard_steps(void){
- const wchar_t *names[]={L"01  EVIDENCE",L"02  STATEMENT",L"03  INTERPRET",L"04  REVIEW"};
- int current=link_step==LINK_SAVED?3:(int)link_step;
- for(int i=0;i<4;i++){
-  int x=305+i*280;
-  rect(x,270,264,42,i==current?C_PANEL2:C_PANEL,7);
-  border(x,270,264,42,i==current?C_GOLD:C_EDGE,7);
-  text(x+14,281,238,24,names[i],14,i==current,i==current?C_GOLD:C_MUTED,DT_LEFT|DT_SINGLELINE);
+ const wchar_t *names[]={L"01  EXAMINE RECORD",L"02  COMPARE AND SAVE"};
+ int current=link_step==LINK_EVIDENCE?0:1;
+ for(int i=0;i<2;i++){
+  int x=305+i*558;
+  rect(x,270,546,42,i==current?C_PANEL2:C_PANEL,7);
+  border(x,270,546,42,i==current?C_GOLD:C_EDGE,7);
+  text(x+14,281,518,24,names[i],14,i==current,i==current?C_GOLD:C_MUTED,DT_LEFT|DT_SINGLELINE);
  }
-}
-static void disabled_next(void){
- rect(1129,803,280,52,C_PANEL,8);border(1129,803,280,52,C_EDGE,8);
- text(1147,817,244,27,L"NEXT",16,1,C_MUTED,DT_LEFT);
 }
 static void draw_analysis(void){
  const TleEvidenceCard *e=evidence_chosen?evidence_at((size_t)evidence):NULL;
  const TleClaimCard *c=statement_chosen?claim_at((size_t)claim):NULL;
- const wchar_t *headings[]={L"Choose Your Evidence",L"Choose a Statement",L"Interpret the Connection",L"Review Your Evidence Link",L"Evidence Link Saved"};
- const wchar_t *hints[]={
-  L"Select a clue. Read its full record before continuing.",
-  L"Choose the claim you want to compare with this evidence.",
-  L"What does the record establish about this specific claim?",
-  L"Check your selections. Saving records your reasoning; it does not confirm that it is correct.",
-  L"Your reasoning is stored. Follow the lead, build another link, or review the saved links."
- };
- workspace(2,current_objective(),headings[link_step],hints[link_step]);
- wizard_steps();
+ const wchar_t *headings[]={L"Examine a Record",L"Compare and Save a Finding",L"Finding Saved"};
+ const wchar_t *hints[]={L"Select a record and read what it says.",
+  L"Choose a statement. Decide if the record agrees, conflicts, or is inconclusive.",
+  L"Your finding is filed. Continue with the investigation."};
+ workspace(2,L"CASE FILE / EVIDENCE BOARD",headings[link_step],hints[link_step]);
+ if(link_step!=LINK_SAVED)wizard_steps();
  if(link_step==LINK_EVIDENCE){
-  card(305,336,506,400,L"AVAILABLE EVIDENCE");
+  card(305,336,506,400,L"AVAILABLE RECORDS");
   for(size_t i=evidence_page*4;i<evidence_count() && i<evidence_page*4+4;i++){
    const TleEvidenceCard *item=evidence_at(i);
    select_row(326,407+(int)(i%4)*70,465,60,wide(item->title),evidence_chosen && evidence==(int)i,A_EVIDENCE_BASE+(int)i);
   }
   page_controls(evidence_page,evidence_count(),4,330,695,A_EPREV,A_ENEXT);
   card(835,336,573,400,L"SELECTED RECORD");
-  if(e){
-   title(860,410,516,wide(e->title),24);
-   body(860,470,516,216,wide(e->text),19,C_WHITE);
-  }else body(860,418,516,160,L"Choose a record on the left to read it here. Hidden clues appear only after their follow-up is unlocked.",19,C_MUTED);
- }else if(link_step==LINK_STATEMENT){
-  card(305,336,408,400,L"YOUR SELECTED EVIDENCE");
-  if(e){title(329,411,358,wide(e->title),22);body(329,473,358,212,wide(e->text),18,C_WHITE);}
-  card(737,336,672,400,L"AVAILABLE STATEMENTS");
+  if(e){title(860,410,516,wide(e->title),24);body(860,470,516,216,wide(e->text),19,C_WHITE);}
+  else body(860,418,516,160,L"Choose a record on the left. Look for a detail that can help check a suspect's account.",19,C_MUTED);
+  button(305,803,260,52,L"BACK TO INTERVIEWS",A_SUSPECTS,0);
+  if(wizard_can_advance())button(1079,803,330,52,L"COMPARE WITH A STATEMENT",A_WIZARD_NEXT,1);
+  else toolbar_button(1079,805,330,L"COMPARE WITH A STATEMENT",A_WIZARD_NEXT,0);
+ }else if(link_step==LINK_COMPARE){
+  card(305,326,518,308,L"SELECTED RECORD");
+  if(e){body(329,389,470,31,wide(e->title),19,C_GOLD);body(329,427,470,197,wide(e->text),17,C_WHITE);}
+  card(841,326,568,308,L"COLLECTED STATEMENTS / CHOOSE ONE");
   for(size_t i=claim_page*4;i<claim_count() && i<claim_page*4+4;i++){
    const TleClaimCard *item=claim_at(i);
-   select_row(758,407+(int)(i%4)*70,630,60,wide(item->text),statement_chosen && claim==(int)i,A_CLAIM_BASE+(int)i);
+   select_row(857,388+(int)(i%4)*50,534,47,wide(item->text),statement_chosen && claim==(int)i,A_CLAIM_BASE+(int)i);
   }
-  page_controls(claim_page,claim_count(),4,762,695,A_CPREV,A_CNEXT);
- }else if(link_step==LINK_INTERPRETATION){
-  card(305,336,1104,170,L"THE RECORD AND THE CLAIM");
-  if(e)body(329,406,1056,30,wide(e->title),19,C_GOLD);
-  if(c)body(329,449,1056,48,wide(c->text),19,C_WHITE);
-  card(305,527,1104,175,L"YOUR INTERPRETATION");
-  for(int i=0;i<3;i++)select_row(327+i*356,598,336,64,interp_names[i],interpretation_chosen && interpretation==i,A_INTERPRET_BASE+i);
-  body(329,714,1056,48,L"Supports agrees with the claim. Contradicts conflicts with it. Insufficient means the record cannot settle this claim.",17,C_MUTED);
- }else if(link_step==LINK_REVIEW){
-  card(305,336,506,300,L"SELECTED EVIDENCE");
-  if(e){title(329,411,458,wide(e->title),22);body(329,469,458,145,wide(e->text),18,C_WHITE);}
-  card(835,336,573,300,L"SELECTED STATEMENT");
-  if(c)body(860,413,516,192,wide(c->text),21,C_WHITE);
-  rect(305,656,1104,95,C_PANEL,10);border(305,656,1104,95,C_EDGE,10);
-  label(329,691,380,L"YOUR INTERPRETATION");
-  if(interpretation_chosen)text(700,686,670,36,interp_names[interpretation],22,1,C_GOLD,DT_RIGHT|DT_SINGLELINE);
+  page_controls(claim_page,claim_count(),4,862,595,A_CPREV,A_CNEXT);
+  if(!claim_count())body(862,408,520,110,L"Interview a suspect to collect a statement first.",17,C_MUTED);
+  label(305,646,1104,L"WHAT DOES THE RECORD TELL YOU?");
+  const wchar_t *choices[]={L"Supports - the accounts agree",L"Contradicts - the accounts conflict",L"Insufficient - not enough information"};
+  for(int i=0;i<3;i++)select_row(305+i*371,674,362,60,choices[i],interpretation_chosen && interpretation==i,A_INTERPRET_BASE+i);
+  if(c){wchar_t chosen[280];swprintf(chosen,280,L"Selected: %ls",wide(c->text));body(305,739,1104,24,chosen,14,C_MUTED);}
+  button(305,803,240,52,L"BACK TO RECORDS",A_WIZARD_BACK,0);
+  if(wizard_ready())button(1109,803,300,52,L"SAVE FINDING",A_SAVE_LINK,1);
+  else toolbar_button(1109,805,300,L"SAVE FINDING",A_SAVE_LINK,0);
  }else{
   const TleEvidenceCard *saved_e=last_saved_valid?tle_case_evidence(game.active_case,last_saved_link.evidence_id,game.reveal_unlocked):NULL;
   const TleClaimCard *saved_c=last_saved_valid?tle_case_claim(game.active_case,last_saved_link.claim_id,game.reveal_unlocked):NULL;
-  card(305,336,1104,400,L"LINK FILED / READY TO REVIEW");
+  card(305,270,1104,464,L"FINDING SAVED / YOUR NEXT STEP");
   if(saved_e && saved_c){
-   title(329,412,1056,wide(saved_e->title),25);
-   body(329,475,1056,82,wide(saved_c->text),21,C_WHITE);
-   status(329,584,305,interp_names[last_saved_link.interpretation],C_MINT);
+   title(329,346,1056,wide(saved_e->title),25);
+   body(329,410,1056,82,wide(saved_c->text),21,C_WHITE);
+   status(329,510,305,interp_names[last_saved_link.interpretation],C_GOLD);
   }
-  body(329,650,1056,56,L"A saved link is your interpretation, not a confirmed answer. Ask About This checks whether the current links unlock new information.",18,C_MUTED);
-  button(305,803,300,52,L"REVIEW SAVED LINKS",A_MANAGE,0);
-  button(623,803,370,52,L"CREATE ANOTHER LINK",A_NEW_LINK,0);
-  button(1011,803,398,52,L"ASK ABOUT THIS",A_ASK,1);
-  return;
+  const TleSuspect *speaker=saved_c?tle_case_suspect(game.active_case,claim_speaker(saved_c)):NULL;
+  wchar_t next[128];swprintf(next,128,L"QUESTION %ls",speaker?wide(speaker->name):L"THE SUSPECT");
+  body(329,571,1056,78,intro_review_needed?L"Recheck the time in the record and your interpretation before continuing.":intro_active()?L"Now ask Alex to explain the record. His response may lead to new information.":
+       L"Discuss this record with the suspect, or keep investigating. Your finding is not a verdict.",19,C_WHITE);
+  if(intro_review_needed)button(1050,803,359,52,L"RECHECK FINDING",A_REVISE_SAVED,1);
+  else{
+   if(!intro_active())button(305,803,360,52,can_accuse()?L"REVIEW MY FINDINGS":L"KEEP INVESTIGATING",can_accuse()?A_MANAGE:A_NEW_LINK,0);
+   button(1000,803,409,52,next,A_ASK,1);
+  }
  }
- if(link_step>LINK_EVIDENCE)button(305,803,220,52,L"BACK",A_WIZARD_BACK,0);
- else button(305,803,260,52,L"REVIEW SAVED LINKS",A_MANAGE,0);
- if(link_step==LINK_REVIEW){
-  if(wizard_ready())button(1089,803,320,52,L"SAVE EVIDENCE LINK",A_SAVE_LINK,1);
- }else if(wizard_can_advance())button(1129,803,280,52,L"NEXT",A_WIZARD_NEXT,1);
- else disabled_next();
 }
-static void draw_suspects(void){
+static void draw_legacy_suspects(void){
  const TleCaseContent *c=content();const TleSuspect *p=person();
- workspace(3,L"CASE FILE / INTERVIEWS",L"Question a Suspect",
-  L"Read the original account. Bring evidence to the interview before asking for a follow-up.");
+ workspace(3,L"CASE FILE / INTERVIEWS",intro_active()?L"Interview Alex":L"Suspect Interviews",
+  intro_active()?L"Start with what Alex told the investigators.":L"Choose a person, read their account, and check it against the records.");
  card(305,270,375,490,L"PERSON OF INTEREST");
  rect(329,344,326,160,C_PANEL2,8);border(329,344,326,160,C_EDGE,8);
  text(358,403,271,38,L"SUSPECT FILE",18,1,C_GOLD,DT_CENTER|DT_VCENTER);
@@ -542,96 +630,169 @@ static void draw_suspects(void){
    centered_body(344,row_y,296,34,wide(c->suspects[i].name),15,0,C_MUTED);
   }
  }
- card(703,270,705,490,L"STATEMENTS AND FOLLOW-UP");
- label(728,342,621,L"ORIGINAL ACCOUNT");
+ card(703,270,705,490,L"INTERVIEW RECORD");
+ label(728,342,621,L"STATEMENTS ON FILE");
  int y=380;
  for(size_t i=0;i<c->claim_count;i++){
   const TleClaimCard *cl=&c->claims[i];
-  if(p && cl->record.person_id==p->id && tle_case_claim(game.active_case,cl->record.id,game.reveal_unlocked)){
+  if(p && claim_speaker(cl)==p->id && tle_case_claim(game.active_case,cl->record.id,game.reveal_unlocked)){
    body(729,y,642,95,wide(cl->text),18,C_WHITE);y+=104;
   }
  }
- line(730,594,649,C_EDGE);label(728,616,632,L"AVAILABLE LEAD");
- const TleDialogue *d=p?tle_case_dialogue(game.active_case,p->id):NULL;
- const char *question=p && p->id==followup_person_id()?c->reveal->question:d?d->question:NULL;
- body(729,653,640,70,question?wide(question):L"No further interview is recorded for this account.",17,C_WHITE);
- body(306,795,770,44,intro_active()?L"Link the first record to its statement before asking.":L"Listen to the account, then check it against the records.",15,C_MUTED);
- if(question)button(1128,784,281,54,L"ASK ABOUT THIS",A_RESPONSE,1);
+ if(intro_active()){
+  line(730,594,649,C_EDGE);label(728,616,632,L"YOUR NEXT STEP");
+  body(729,653,640,70,L"A statement is what someone says happened. A record can help you check it. Look at the entry log next.",17,C_WHITE);
+ }else{
+  const TleDialogue *d=p?tle_case_dialogue(game.active_case,p->id):NULL;
+  if(d)button(305,803,310,52,L"READ INTERVIEW NOTES",A_RESPONSE,0);
+  if(!p)body(729,390,642,120,L"Select a suspect on the left to read their account. Then check that account against the records.",19,C_MUTED);
+ }
+ if(p)button(1030,803,379,52,intro_active()?L"EXAMINE THE ENTRY LOG":L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,1);
+ else toolbar_button(1030,803,379,L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,0);
+}
+static void draw_suspects(void){
+ const TleCaseContent *c=content();const TleSuspect *p=person();
+ if(!c->question_count){draw_legacy_suspects();return;}
+ const TleInterviewQuestion *q=active_question>=0 && question_available((size_t)active_question) && p &&
+  c->questions[active_question].dialogue.suspect_id==p->id?&c->questions[active_question]:NULL;
+ workspace(3,L"CASE FILE / INTERVIEWS",intro_active()?L"Interview Alex":L"Suspect Interviews",
+  L"Choose a person, ask a question, and collect statements to compare with records.");
+ card(305,270,257,490,L"CHOOSE A PERSON");
+ for(size_t i=0;i<c->suspect_count;i++){
+  int y=346+(int)i*72;
+  if(!intro_active() || c->suspects[i].id==first_suspect_id())
+   select_row(319,y,229,60,wide(c->suspects[i].name),suspect==(int)i,A_SUSPECT_BASE+(int)i);
+  else{rect(319,y,229,60,C_PANEL,7);body(333,y+9,200,25,wide(c->suspects[i].name),15,C_MUTED);body(333,y+33,200,20,L"Available later",12,C_MUTED);}
+ }
+ if(p){label(322,591,223,L"PERSON OF INTEREST");body(322,623,222,36,wide(p->name),19,C_WHITE);body(322,664,222,45,wide(p->role),15,C_MUTED);}
+ card(577,270,411,490,L"CHOOSE A QUESTION");
+ int y=342;
+ for(size_t i=0;i<c->question_count;i++)if(p && question_available(i) && c->questions[i].dialogue.suspect_id==p->id){
+  wchar_t item[220];swprintf(item,220,L"%ls%ls",question_answered(i)?L"[Asked] ":L"",wide(c->questions[i].dialogue.question));
+  select_row(592,y,381,56,item,active_question==(int)i,A_QUESTION_BASE+(int)i);y+=63;
+ }
+ if(p && game.reveal_unlocked){
+  int shown=0;
+  for(size_t i=0;i<c->link_dialogue_count;i++)if(topic_available(i) && c->link_dialogues[i].dialogue.suspect_id==p->id){
+   if(!shown){label(594,y+3,377,L"DISCUSS A SAVED FINDING");y+=28;shown=1;}
+   if(y+54<=749){select_row(592,y,381,52,wide(c->link_dialogues[i].dialogue.question),0,A_TOPIC_BASE+(int)i);y+=59;}
+  }
+ }
+ if(!p)body(601,349,360,115,L"Select someone on the left to begin a conversation.",17,C_MUTED);
+ card(1003,270,406,490,L"INTERVIEW RESPONSE");
+ if(q){
+  label(1026,344,355,L"YOUR QUESTION");body(1026,377,359,79,wide(q->dialogue.question),17,C_WHITE);
+  line(1026,464,359,C_EDGE);label(1026,486,355,L"RESPONSE");body(1026,519,359,139,wide(q->dialogue.response),19,C_WHITE);
+  if(q->claim_id)status(1026,686,345,L"STATEMENT COLLECTED",C_MINT);
+ }else body(1026,349,359,170,L"Ask a question to hear their response. Collected statements become available on the Evidence Board.",18,C_MUTED);
+ int has_account=0;
+ for(size_t i=0;p && i<c->claim_count;i++)if(claim_speaker(&c->claims[i])==p->id && claim_discovered(c->claims[i].record.id))has_account=1;
+ if(intro_active() && !first_account_collected()){
+  toolbar_button(1010,805,399,L"EXAMINE THE ENTRY LOG",A_COMPARE_ACCOUNT,0);
+ }else if(can_accuse()){
+  button(305,803,345,52,L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,0);
+  button(1010,803,399,52,L"REVIEW MY FINDINGS",A_MANAGE,1);
+ }else if(has_account)button(1010,803,399,52,intro_active()?(link_step==LINK_SAVED?L"RETURN TO FINDING":L"EXAMINE THE ENTRY LOG"):L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,1);
+ else if(p)toolbar_button(1010,805,399,L"ASK A QUESTION FIRST",A_COMPARE_ACCOUNT,0);
+ else body(1010,807,399,40,L"Choose a person to start.",17,C_MUTED);
 }
 static void draw_response(void){
  const TleCaseContent *c=content();
  const TleSuspect *speaker=tle_case_suspect(game.active_case,dialogue_person_id);
- const TleDialogue *d=tle_case_dialogue(game.active_case,dialogue_person_id);
- int is_reveal=dialogue_person_id==followup_person_id();
+ const TleDialogue *d=active_dialogue;
+ int is_reveal=dialogue_is_reveal;
  const char *question=is_reveal?c->reveal->question:d?d->question:"Interview";
  const char *response=is_reveal?c->reveal->response:d?d->response:"No interview is recorded.";
- workspace(3,L"CASE FILE / INTERVIEW NOTES",is_reveal?L"A Lie. A Different Timeline.":L"An Account to Test",
-  is_reveal?L"The contradiction opened a lead. Compare the new records before deciding what the lie means.":
-            L"This is the suspect's account. It becomes useful when you compare it with the records.");
+ workspace(3,L"CASE FILE / INTERVIEW NOTES",is_reveal?L"A New Lead":L"Follow-up Interview",
+  is_reveal?L"The account has changed. Check the later time window.":
+            L"Review the response, then continue the investigation.");
  card(305,269,359,490,L"PERSON OF INTEREST");
  title(326,352,309,speaker?wide(speaker->name):L"Interview",27);
  body(327,414,300,65,speaker?wide(speaker->role):L"",18,C_MUTED);
- body(327,505,300,132,is_reveal?L"The remaining statements and records are now available on the Evidence Board.":
-      L"An interview is testimony. The records must support the conclusion you draw from it.",18,C_WHITE);
+ body(327,505,300,132,is_reveal?L"New records are available. Interview the other suspects to collect their accounts.":
+      L"Keep the account in mind. Let the records test it.",18,C_WHITE);
  status(325,680,257,L"INTERVIEW / RECORDED",C_MINT);
  card(684,269,725,490,L"INTERVIEW TRANSCRIPT");
  label(707,350,672,L"QUESTION");body(709,385,660,64,wide(question),18,C_WHITE);
  line(709,454,674,C_EDGE);label(707,480,672,L"RECORDED RESPONSE");
  body(709,516,659,203,wide(response),18,C_WHITE);
- button(696,793,222,49,L"BACK TO SUSPECTS",A_SUSPECTS,0);
- button(941,793,212,49,L"EVIDENCE BOARD",A_INVESTIGATE,0);
- button(1172,793,237,49,L"FINAL ACCUSATION",A_ACCUSATION,1);
+ if(is_reveal){
+  button(1010,793,399,49,L"MEET THE OTHER SUSPECTS",A_MEET_OTHERS,1);
+ }else if(next_unheard_suspect()){
+  button(305,793,360,49,L"KEEP EXAMINING RECORDS",A_COMPARE_ACCOUNT,0);
+  button(1010,793,399,49,L"INTERVIEW ANOTHER SUSPECT",A_MEET_OTHERS,1);
+ }else if(can_accuse()){
+  button(305,793,360,49,L"KEEP EXAMINING RECORDS",A_COMPARE_ACCOUNT,0);
+  button(1010,793,399,49,L"REVIEW ALL FINDINGS",A_MANAGE,1);
+ }else{
+  button(305,793,286,49,L"BACK TO INTERVIEWS",A_SUSPECTS,0);
+  button(1010,793,399,49,L"CONTINUE EXAMINING RECORDS",A_COMPARE_ACCOUNT,1);
+ }
 }
 static void draw_link_rows(int x,int y,int width){
  for(size_t i=link_page*4;i<game.link_count && i<link_page*4+4;i++){
   const TleLink *link=&game.links[i];wchar_t item[300];
   const TleEvidenceCard *e=tle_case_evidence(game.active_case,link->evidence_id,game.reveal_unlocked);
-  swprintf(item,300,L"L-%02zu / C%d + E%d / %ls\n%ls",i+1,link->claim_id,link->evidence_id,
-   interp_names[link->interpretation],e?wide(e->title):L"Unavailable record");
+  const TleClaimCard *cl=tle_case_claim(game.active_case,link->claim_id,game.reveal_unlocked);
+  const TleSuspect *p=cl?tle_case_suspect(game.active_case,claim_speaker(cl)):NULL;
+  if(view==V_LINKS && cl)swprintf(item,300,L"%ls / %ls\n%ls",e?wide(e->title):L"Unavailable record",interp_names[link->interpretation],wide(cl->text));
+  else swprintf(item,300,L"%ls%ls / %ls\n%ls",p?wide(p->name):L"Statement",cl && cl->record.kind==TLE_IDENTITY?L" (written)":cl && !cl->reveal_only?L" (initial)":L"",interp_names[link->interpretation],e?wide(e->title):L"Unavailable record");
   checkbox_row(x,y+(int)(i%4)*75,width,item,selected[i],A_LINK_BASE+(int)i);
  }
 }
 static void draw_links(void){
- workspace(2,L"CASE FILE / SAVED REASONING",L"Review Your Evidence Links",
-  L"Select links to remove, or select one link to edit it in the evidence wizard.");
+ workspace(2,L"CASE FILE / SAVED REASONING",L"My Findings",
+  L"Review your comparisons. Select a finding to edit or remove.");
  int count=0;
  for(size_t i=0;i<game.link_count;i++)if(selected[i])count++;
  toolbar_button(1005,158,186,L"EDIT SELECTED",A_EDIT_LINK,count==1);
  toolbar_button(1207,158,202,L"REMOVE SELECTED",A_REMOVE,count>0);
- card(305,270,1104,444,L"SAVED LINKS");
+ card(305,270,1104,444,L"SAVED FINDINGS");
  if(game.link_count)draw_link_rows(330,346,1054);
- else body(330,364,1000,80,L"No links yet. Build a link on the Evidence Board.",20,C_MUTED);
+ else body(330,364,1000,80,L"No findings yet. Compare a record and statement on the Evidence Board.",20,C_MUTED);
  page_controls(link_page,game.link_count,4,330,671,A_LPREV,A_LNEXT);
- button(305,781,277,52,L"BACK TO BOARD",A_ANALYSIS,0);
- button(1110,781,299,52,L"FINAL ACCUSATION",A_ACCUSATION,1);
+ if(can_accuse()){
+  if(!board_notice[0])body(305,730,1104,40,L"Review your comparisons. When ready, choose the links that explain your conclusion.",15,C_MUTED);
+  button(305,781,360,52,L"KEEP EXAMINING RECORDS",A_NEW_LINK,0);
+  button(1050,781,359,52,L"PREPARE ACCUSATION",A_ACCUSATION,1);
+ }else{
+  if(!board_notice[0])body(305,730,1104,40,wide(accusation_readiness_hint()),15,C_MUTED);
+  button(305,781,277,52,L"BACK TO BOARD",A_ANALYSIS,0);
+  button(1050,781,359,52,L"COMPARE ANOTHER RECORD",A_NEW_LINK,1);
+ }
 }
 static void draw_accusation(void){
  const TleCaseContent *c=content();wchar_t msg[120];int count=0;
  workspace(4,L"CASE FILE / FINAL ARGUMENT",L"Submit Your Accusation",
-  L"Choose a suspect and two or three distinct evidence links to support your argument.");
- card(305,268,489,365,L"STEP 01 / ACCUSED PERSON");
+  L"Choose a suspect and two or three findings to explain your argument.");
+ card(305,268,489,443,L"STEP 01 / ACCUSED PERSON");
  for(size_t i=0;i<c->suspect_count && i<3;i++){
   wchar_t item[140];swprintf(item,140,L"%ls / %ls",wide(c->suspects[i].name),wide(c->suspects[i].role));
   select_row(326,340+(int)i*77,447,65,item,suspect==(int)i,A_SUSPECT_BASE+(int)i);
  }
- body(326,590,435,30,L"Choose one person of interest.",14,C_MUTED);
- card(812,268,596,443,L"STEP 02 / EVIDENCE LINKS");
+ label(326,590,435,L"BUILD YOUR ARGUMENT");
+ body(326,617,435,84,game.active_case==&tle_after_hours?
+  L"Choose three findings that reconstruct the incident timeline. Account for the other suspects, not just the person you accuse.":
+  L"Choose links that explain the incident and support your accusation.",16,C_MUTED);
+ card(812,268,596,443,L"STEP 02 / YOUR FINDINGS");
  if(game.link_count)draw_link_rows(835,343,549);
  else body(839,392,531,145,L"No evidence links yet. Open the Evidence Board to create your argument.",18,C_MUTED);
  page_controls(link_page,game.link_count,4,837,666,A_LPREV,A_LNEXT);
  for(size_t i=0;i<game.link_count;i++)if(selected[i])count++;
  rect(305,735,1103,105,C_PANEL2,10);label(328,752,770,L"BEFORE YOU SUBMIT");
- swprintf(msg,120,L"%d link(s) selected. Check the suspect and reasoning before filing.",count);
- body(328,785,753,40,msg,16,C_MUTED);
- button(1140,771,246,53,L"SUBMIT ACCUSATION",A_REPORT,1);
+ swprintf(msg,120,L"%d selected / Choose 2 or 3 findings. Review your reasoning before filing.",count);
+ body(328,785,783,40,board_notice[0]?wide(board_notice):msg,16,board_notice[0]?C_MINT:C_MUTED);
+ if(person() && count>=TLE_MIN_ARGUMENT_LINKS && count<=TLE_MAX_ARGUMENT_LINKS)
+  button(1140,771,246,53,L"SUBMIT ACCUSATION",A_REPORT,1);
+ else toolbar_button(1140,773,246,L"SUBMIT ACCUSATION",A_REPORT,0);
 }
 static void draw_report(void){
  const TleReportSnapshot *r=&game.report;
  const TleSuspect *p=tle_case_suspect(r->case_info,r->accused_id);
- const wchar_t *verdict=r->outcome==TLE_CORRECT_STRONG?L"Correct suspect / Strong evidence":
-  r->outcome==TLE_CORRECT_WEAK?L"Correct suspect / Incomplete evidence":L"Incorrect suspect";
+ const wchar_t *verdict=outcome_heading(r->outcome);
  workspace(5,L"CASE FILE / FINAL REPORT",L"Case Report",
-  L"Review the filed accusation, evidence assessment, and explanation. Save a text copy for your records.");
+  r->outcome==TLE_CORRECT_STRONG?L"Review the filed accusation, evidence assessment, and explanation. Save a text copy for your records.":
+  L"Review your submitted links. The full explanation is available once the case closes.");
  rect(305,270,1104,129,C_PANEL2,12);border(305,270,1104,129,C_GOLD,12);
  label(329,297,990,L"INVESTIGATION / ASSESSED");title(328,330,1030,verdict,29);
  card(305,425,488,338,L"FILED ACCUSATION");label(329,493,430,L"ACCUSED PERSON");
@@ -664,28 +825,45 @@ static void draw_report(void){
   free(raw);
  }
  button(1350,493,40,42,L"Up",A_RUP,0);button(1350,697,40,42,L"Dn",A_RDOWN,0);
- button(305,786,270,52,L"REVIEW CASE",A_ANALYSIS,0);
- button(827,786,270,52,L"CASE ARCHIVE",A_CASES,0);
- button(1115,786,294,52,L"SAVE REPORT (.txt)",A_EXPORT,1);
+ button(305,786,270,52,L"BACK TO OUTCOME",A_ENDING,0);
+ button(805,786,292,52,L"SAVE REPORT (.txt)",A_EXPORT,0);
+ button(1115,786,294,52,r->outcome==TLE_CORRECT_STRONG?L"RETURN TO ARCHIVE":L"CONTINUE INVESTIGATION",r->outcome==TLE_CORRECT_STRONG?A_CASES:A_RETRY,1);
+}
+static void draw_ending(void){
+ const TleReportSnapshot *r=&game.report;
+ const TleCaseContent *c=content();
+ int closed=r->outcome==TLE_CORRECT_STRONG;
+ rect(0,0,W,H,C_BG,0);header(case_heading());
+ label(92,126,1160,L"CAMPUS RECORDS OFFICE / INVESTIGATION OUTCOME");
+ title(90,169,1200,outcome_heading(r->outcome),43);
+ body(94,236,1240,44,closed?L"The evidence tells a complete story.":L"The office cannot close the file on this argument.",18,C_MUTED);
+ card(218,306,1004,423,L"MEMORANDUM / FINAL REVIEW");
+ status(247,386,300,closed?L"FINDINGS ACCEPTED":L"FURTHER REVIEW REQUIRED",closed?C_MINT:C_GOLD);
+ const wchar_t *message=closed?(c->epilogue?wide(c->epilogue):L"Your findings have been accepted. The case file is closed and returned to the archive."):
+  open_case_guidance();
+ body(247,442,938,270,message,closed?21:19,C_WHITE);
+ button(218,769,267,52,L"VIEW CASE REPORT",A_OPEN_REPORT,0);
+ button(906,769,316,52,closed?L"RETURN TO CASE ARCHIVE":L"CONTINUE INVESTIGATION",closed?A_CASES:A_RETRY,1);
+ footer();
 }
 static void draw_help(void){
   rect(0,0,W,H,C_BG,0);header(L"FIELD GUIDE / QUICK REFERENCE");
   label(94,131,720,L"INVESTIGATION PROCEDURE");
   title(91,169,1170,L"Follow the evidence.",41);
   body(95,226,1190,60,L"A quick guide to the selection-based game. No free-text answers are required.",17,C_MUTED);
-  const wchar_t* st[]={L"01 / REVIEW",L"02 / CONNECT",L"03 / QUESTION",L"04 / ACCUSE"};
+  const wchar_t* st[]={L"01 / INTERVIEW",L"02 / INVESTIGATE",L"03 / FOLLOW UP",L"04 / DEDUCE"};
   const wchar_t* desc[]={
-    L"Open the case file. Read the records and suspect statements.",
-    L"Pair a clue with a statement. Choose Supports, Contradicts, or Insufficient.",
+    L"Ask suspects questions. Their accounts become collected statements.",
+    L"Choose a record and compare it with a statement. Save your finding.",
     L"Ask scripted follow-up questions when you find a lead.",
-    L"Choose a suspect and use two or three evidence links to support your claim."
+    L"Choose a suspect and use two or three findings to support your claim."
   };
   for(int i=0;i<4;i++){
     int x=92+(i%2)*634,y=315+(i/2)*191;
     card(x,y,607,164,st[i]);
     body(x+24,y+83,555,64,desc[i],18,C_WHITE);
   }
-  body(95,733,1140,41,L"The report assesses your suspect and reasoning. A correct name alone may be an incomplete argument.",15,C_MUTED);
+  body(95,733,1140,41,L"A name is not enough. Back your accusation with evidence.",15,C_MUTED);
   button(941,790,209,51,L"RETURN TO MENU",A_MENU,0);
   button(1169,790,176,51,L"CONTINUE",A_START,1);
   footer();
@@ -705,12 +883,15 @@ static void draw_unavailable(void){
 static void refresh(void){hot=-1;InvalidateRect(hwnd,NULL,FALSE);}
 static void change_view(enum View next){
  if(next==V_ARCHIVE)next=V_ANALYSIS;
- if(next==V_ACCUSATION && intro_active()){
-  notice("Follow the first lead before preparing an accusation.");next=V_ANALYSIS;
+ if(next==V_ACCUSATION && !can_accuse()){
+  notice(accusation_readiness_hint());next=V_ANALYSIS;
+ }
+ if(next==V_ANALYSIS && content() && !first_account_collected()){
+  notice("Ask Alex about his account before examining records.");next=V_SUSPECTS;
  }
  if(next>=V_BRIEF && next<=V_REPORT && !content())next=V_CASES;
- if(next==V_LINKS && !content())next=V_CASES;
- if(next==V_REPORT && !game.report_ready){
+ if((next==V_LINKS || next==V_ENDING) && !content())next=V_CASES;
+ if((next==V_REPORT || next==V_ENDING) && !game.report_ready){
   notice("Submit a fresh accusation before opening the Case Report.");
   return;
  }
@@ -721,11 +902,12 @@ static void change_view(enum View next){
  else if(next==V_CASES)game.screen=TLE_ARCHIVE;
  else if(next==V_BRIEF)game.screen=TLE_BRIEFING;
  else if(next==V_ACCUSATION)game.screen=TLE_ARGUMENT;
- else if(next==V_REPORT)game.screen=TLE_REPORT;
+ else if(next==V_REPORT || next==V_ENDING)game.screen=TLE_REPORT;
  else if((next>=V_ARCHIVE && next<=V_RESPONSE) || next==V_LINKS)game.screen=TLE_INVESTIGATION;
  else game.screen=TLE_ASSIGNMENT;
  if(next==V_ANALYSIS){evidence_page=(size_t)evidence/4;claim_page=(size_t)claim/4;}
  if(next==V_LINKS || next==V_ACCUSATION)link_page=0;
+ if(next==V_ACCUSATION){board_notice[0]=0;suspect=-1;for(size_t i=0;i<TLE_MAX_LINKS;i++)selected[i]=0;}
  refresh();
 }
 static void apply_display(int size,int contrast){
@@ -759,7 +941,7 @@ static int store_link(void){
  return 1;
 }
 static void wizard_reset(void){
- link_step=LINK_EVIDENCE;evidence_chosen=statement_chosen=interpretation_chosen=0;last_saved_valid=0;keyboard_focus=-1;
+ link_step=LINK_EVIDENCE;evidence_chosen=statement_chosen=interpretation_chosen=0;last_saved_valid=0;intro_review_needed=0;keyboard_focus=-1;
  evidence=claim=0;interpretation=TLE_CONTRADICTS;evidence_page=claim_page=0;
  notice("");
 }
@@ -768,13 +950,13 @@ static int wizard_next(void){
  link_step++;keyboard_focus=-1;return 1;
 }
 static int wizard_save(void){
- if(link_step!=LINK_REVIEW || !wizard_ready())return 0;
+ if(link_step!=LINK_COMPARE || !wizard_ready())return 0;
  if(!store_link())return 0;
  const TleClaimCard *c=claim_at((size_t)claim);
  const TleEvidenceCard *e=evidence_at((size_t)evidence);
  last_saved_link=(TleLink){c->record.id,e->record.id,interpretation};
  last_saved_valid=1;link_step=LINK_SAVED;keyboard_focus=-1;
- notice(intro_active()?"Link saved. Ask About This to question the account.":"Link saved. You can question the statement or build another link.");return 1;
+ intro_review_needed=0;notice("");return 1;
 }
 static int32_t followup_person_id(void){
  const TleCaseContent *c=content();
@@ -789,39 +971,93 @@ static void request_followup(void){
  if(tle_game_try_reveal(&game)==TLE_ACTION_OK){
   for(size_t i=0;i<claim_count();i++)if(claim_at(i)->record.id==old_cid)claim=(int)i;
   for(size_t i=0;i<evidence_count();i++)if(evidence_at(i)->record.id==old_eid)evidence=(int)i;
-  dialogue_person_id=followup_person_id();notice("");change_view(V_RESPONSE);
+  dialogue_person_id=followup_person_id();active_dialogue=NULL;dialogue_is_reveal=1;
+  for(size_t i=0;i<content()->suspect_count;i++)if(content()->suspects[i].id==dialogue_person_id)suspect=(int)i;
+  notice("");change_view(V_RESPONSE);
  }else notice("No follow-up yet. Does the record agree with the statement, or conflict with it?");
+}
+static void ask_saved_link(void){
+ if(!last_saved_valid || link_step!=LINK_SAVED)return;
+ const TleCaseContent *c=content();
+ if(!c)return;
+ /* The initial reveal may only be requested by its own pair, never a later link. */
+ if(c->reveal)for(size_t i=0;i<c->reveal->required_count;i++){
+  const TleRequiredLink *required=&c->reveal->required_links[i];
+  if(last_saved_link.claim_id==required->claim_id && last_saved_link.evidence_id==required->evidence_id){
+   if(intro_active()){
+    if(last_saved_link.interpretation!=required->interpretation){intro_review_needed=1;notice("Read the statement and the time in the log again. Do they agree?");return;}
+    request_followup();return;
+   }
+   if(c->reveal && game.reveal_unlocked){
+    dialogue_person_id=followup_person_id();active_dialogue=NULL;dialogue_is_reveal=1;
+    notice("");change_view(V_RESPONSE);return;
+   }
+  }
+ }
+ const TleLinkDialogue *topic=tle_case_link_dialogue(game.active_case,last_saved_link.claim_id,last_saved_link.evidence_id);
+ if(!topic){
+  active_dialogue=NULL;dialogue_is_reveal=0;
+  const TleClaimCard *cl=tle_case_claim(game.active_case,last_saved_link.claim_id,game.reveal_unlocked);
+  if(cl){
+   int32_t speaker=claim_speaker(cl);
+   for(size_t i=0;i<c->suspect_count;i++)if(c->suspects[i].id==speaker)suspect=(int)i;
+  }
+  active_question=-1;notice("The finding is filed. Ask a question or compare another record.");change_view(V_SUSPECTS);return;
+ }
+ /* Interviews concern the record itself; later dialogue does not grade the player's interpretation. */
+ dialogue_person_id=topic->dialogue.suspect_id;active_dialogue=&topic->dialogue;dialogue_is_reveal=0;
+ for(size_t i=0;i<c->suspect_count;i++)if(c->suspects[i].id==dialogue_person_id)suspect=(int)i;
+ notice("");change_view(V_RESPONSE);
 }
 static void action(int a){
  if(a>=A_CASE_BASE && a<A_CASE_BASE+1000){
   size_t i=(size_t)(a-A_CASE_BASE);const TleCaseInfo *c=tle_case_at(i);char error[200];
   if(!c || tle_case_validate(c,error,sizeof(error))!=TLE_CASE_READY){change_view(V_UNAVAILABLE);return;}
   if(!tle_game_select_case(&game,i))return;
-  wizard_reset();suspect=0;last_saved_valid=0;
+  wizard_reset();suspect=0;last_saved_valid=0;answered_questions=0;active_question=-1;
   evidence_page=claim_page=link_page=0;report_scroll=0;
   for(size_t j=0;j<TLE_MAX_LINKS;j++)selected[j]=0;
-  dialogue_person_id=0;notice("");
+  dialogue_person_id=0;active_dialogue=NULL;dialogue_is_reveal=0;notice("");
   ++session_id;started_ms=GetTickCount64();change_view(V_BRIEF);return;
  }
+ if(a>=A_QUESTION_BASE && a<A_QUESTION_BASE+TLE_MAX_INTERVIEW_QUESTIONS){
+  size_t i=(size_t)(a-A_QUESTION_BASE);
+  if(view!=V_SUSPECTS || !person() || !question_available(i) || content()->questions[i].dialogue.suspect_id!=person()->id)return;
+  const TleClaimCard *old=statement_chosen?claim_at((size_t)claim):NULL;
+  int32_t old_id=old?old->record.id:0;
+  answered_questions|=UINT64_C(1)<<i;active_question=(int)i;
+  /* Visible statement indices can shift when a new answer is collected. */
+  if(old_id)for(size_t j=0;j<claim_count();j++)if(claim_at(j)->record.id==old_id){claim=(int)j;claim_page=j/4;break;}
+  notice("");return;
+ }
+ if(a>=A_TOPIC_BASE && a<A_TOPIC_BASE+1000){
+  size_t i=(size_t)(a-A_TOPIC_BASE);
+  if(view!=V_SUSPECTS || !person() || !topic_available(i) || content()->link_dialogues[i].dialogue.suspect_id!=person()->id)return;
+  active_dialogue=&content()->link_dialogues[i].dialogue;dialogue_person_id=person()->id;dialogue_is_reveal=0;
+  notice("");change_view(V_RESPONSE);return;
+ }
  if(a>=A_LINK_BASE && a<A_LINK_BASE+TLE_MAX_LINKS){
-  size_t i=(size_t)(a-A_LINK_BASE);if(i<game.link_count)selected[i]=!selected[i];refresh();return;
+  size_t i=(size_t)(a-A_LINK_BASE);if(i<game.link_count)selected[i]=!selected[i];
+  if(view==V_ACCUSATION)board_notice[0]=0;
+  refresh();return;
  }
  if(a>=A_SUSPECT_BASE && a<A_SUSPECT_BASE+1000){
   int i=a-A_SUSPECT_BASE;
   if(content() && (size_t)i<content()->suspect_count){
    if(intro_active() && content()->suspects[i].id!=first_suspect_id()){
-    notice("Start with the first lead on the Evidence Board. Other interviews open afterward.");return;
+    notice("Finish Alex's first interview and follow-up before meeting the others.");return;
    }
+   if(suspect!=i)active_question=-1;
    suspect=i;notice("");
   }
   refresh();return;
  }
  if(a>=A_INTERPRET_BASE && a<A_INTERPRET_BASE+3){interpretation=a-A_INTERPRET_BASE;interpretation_chosen=1;refresh();return;}
  if(a>=A_CLAIM_BASE && a<A_CLAIM_BASE+1000){
-  int i=a-A_CLAIM_BASE;if(claim_at((size_t)i)){claim=i;statement_chosen=1;}refresh();return;
+  int i=a-A_CLAIM_BASE;if(claim_at((size_t)i)){if(!statement_chosen || claim!=i)interpretation_chosen=0;claim=i;statement_chosen=1;}refresh();return;
  }
  if(a>=A_EVIDENCE_BASE && a<A_EVIDENCE_BASE+1000){
-  int i=a-A_EVIDENCE_BASE;if(evidence_at((size_t)i)){evidence=i;evidence_chosen=1;}refresh();return;
+  int i=a-A_EVIDENCE_BASE;if(evidence_at((size_t)i)){if(!evidence_chosen || evidence!=i)interpretation_chosen=0;evidence=i;evidence_chosen=1;}refresh();return;
  }
  if(a>=A_SEARCH && a<=A_TIMER){
   TleFeatureContext context={hwnd,&game,session_id,started_ms,apply_display};
@@ -839,15 +1075,31 @@ static void action(int a){
  case A_READ_MEMO:change_view(V_MEMO);break;
  case A_CASES:change_view(V_CASES);break;
  case A_BRIEF:change_view(V_BRIEF);break;
- case A_INVESTIGATE:change_view(V_ANALYSIS);break;
- case A_ANALYSIS:change_view(V_ANALYSIS);break;
+ case A_INVESTIGATE:
+  if(intro_active())for(size_t i=0;i<content()->suspect_count;i++)if(content()->suspects[i].id==first_suspect_id())suspect=(int)i;
+  notice("");change_view(V_SUSPECTS);break;
+ case A_MEET_OTHERS:suspect=-1;active_question=-1;notice("");change_view(V_SUSPECTS);break;
+ case A_COMPARE_ACCOUNT:
+  if(!first_account_collected()){notice("Ask Alex when he was in the lab first.");break;}
+  if(link_step==LINK_SAVED && intro_active()){notice("");change_view(V_ANALYSIS);break;}
+  if(link_step==LINK_SAVED)wizard_reset();
+  if(view==V_SUSPECTS && !statement_chosen && active_question>=0 && question_available((size_t)active_question) && person() &&
+     content()->questions[active_question].dialogue.suspect_id==person()->id){
+   int32_t id=content()->questions[active_question].claim_id;
+   for(size_t i=0;i<claim_count();i++)if(claim_at(i)->record.id==id){claim=(int)i;statement_chosen=1;break;}
+  }
+  notice("");change_view(V_ANALYSIS);break;
+ case A_REVISE_SAVED:
+  if(link_step==LINK_SAVED && last_saved_valid){link_step=LINK_COMPARE;interpretation_chosen=0;intro_review_needed=0;notice("");}
+  refresh();break;
+ case A_ANALYSIS:if(view!=V_ANALYSIS && link_step==LINK_SAVED && !intro_active())wizard_reset();notice("");change_view(V_ANALYSIS);break;
  case A_ANALYZE_RECORD:
   link_step=LINK_EVIDENCE;evidence_chosen=evidence_at((size_t)evidence)!=NULL;
   statement_chosen=interpretation_chosen=0;change_view(V_ANALYSIS);break;
  case A_NEW_LINK:wizard_reset();change_view(V_ANALYSIS);break;
  case A_WIZARD_NEXT:wizard_next();refresh();break;
  case A_WIZARD_BACK:
-  if(link_step>LINK_EVIDENCE && link_step<=LINK_REVIEW){link_step--;keyboard_focus=-1;}
+  if(link_step==LINK_COMPARE){link_step=LINK_EVIDENCE;keyboard_focus=-1;}
   refresh();break;
  case A_EDIT_LINK:{
   size_t count=0,index=0;
@@ -856,28 +1108,32 @@ static void action(int a){
   TleLink link=game.links[index];wizard_reset();
   for(size_t i=0;i<claim_count();i++)if(claim_at(i)->record.id==link.claim_id){claim=(int)i;statement_chosen=1;}
   for(size_t i=0;i<evidence_count();i++)if(evidence_at(i)->record.id==link.evidence_id){evidence=(int)i;evidence_chosen=1;}
-  interpretation=link.interpretation;interpretation_chosen=1;link_step=LINK_REVIEW;
+  interpretation=link.interpretation;interpretation_chosen=1;link_step=LINK_COMPARE;
   change_view(V_ANALYSIS);break;
  }
- case A_SUSPECTS:change_view(V_SUSPECTS);break;
+ case A_SUSPECTS:
+  if(intro_active())for(size_t i=0;i<content()->suspect_count;i++)if(content()->suspects[i].id==first_suspect_id())suspect=(int)i;
+  notice("");change_view(V_SUSPECTS);break;
  case A_ACCUSATION:change_view(V_ACCUSATION);break;
  case A_HELP:change_view(V_HELP);break;
  case A_UNAVAILABLE:change_view(V_UNAVAILABLE);break;
  case A_MANAGE:change_view(V_LINKS);break;
  case A_EXPORT:if(game.report_ready)save_report();break;
  case A_OPEN_REPORT:change_view(V_REPORT);break;
+ case A_ENDING:change_view(V_ENDING);break;
+ case A_RETRY:wizard_reset();notice("Review your findings or test another statement before submitting again.");change_view(V_ANALYSIS);break;
  case A_RESPONSE:
   if(!person())break;
-  if(person()->id==followup_person_id()){request_followup();break;}
+  if(person()->id==followup_person_id() && intro_active()){notice("Read the entry log and save a comparison before the follow-up.");break;}
   if(intro_active()){
    notice("Complete the first lead before opening the other interviews.");break;
   }
   if(tle_case_dialogue(game.active_case,person()->id)){
-   dialogue_person_id=person()->id;notice("");change_view(V_RESPONSE);
+   dialogue_person_id=person()->id;active_dialogue=tle_case_dialogue(game.active_case,dialogue_person_id);dialogue_is_reveal=0;notice("");change_view(V_RESPONSE);
   }else notice("No further interview is recorded for this account.");
   break;
  case A_SAVE_LINK:wizard_save();refresh();break;
- case A_ASK:if(link_step==LINK_SAVED && last_saved_valid)request_followup();break;
+ case A_ASK:ask_saved_link();break;
  case A_REMOVE:
   for(size_t i=game.link_count;i>0;i--)if(selected[i-1]){
    size_t index=i-1;
@@ -892,13 +1148,17 @@ static void action(int a){
   if(link_page*4>=game.link_count)link_page=game.link_count?(game.link_count-1)/4:0;
   refresh();break;
  case A_REPORT:{
+  if(!can_accuse()){change_view(V_ACCUSATION);break;}
   size_t indices[TLE_MAX_LINKS],count=0;
   for(size_t i=0;i<game.link_count;i++)if(selected[i])indices[count++]=i;
   if(count<2 || count>3){notice("Select two or three distinct supporting links.");break;}
-  if(!person() || tle_game_submit_accusation(&game,person()->id,indices,count)!=TLE_ACTION_OK){
+  if(!person()){notice("Choose the person you wish to accuse.");break;}
+  if(tle_game_submit_accusation(&game,person()->id,indices,count)!=TLE_ACTION_OK){
    notice("The argument could not be evaluated. Review your selections.");break;
   }
-  report_scroll=0;change_view(V_REPORT);break;
+  if(game.report.outcome==TLE_CORRECT_STRONG)
+   for(size_t i=0;i<tle_case_count() && i<3;i++)if(tle_case_at(i)==game.active_case)completed_cases|=1u<<i;
+  report_scroll=0;notice("");change_view(V_ENDING);break;
  }
  case A_EPREV:if(evidence_page)evidence_page--;refresh();break;
  case A_ENEXT:if((evidence_page+1)*4<evidence_count())evidence_page++;refresh();break;
@@ -921,13 +1181,14 @@ static void draw(void){
  case V_ARCHIVE:draw_analysis();break;case V_ANALYSIS:draw_analysis();break;
  case V_SUSPECTS:draw_suspects();break;case V_RESPONSE:draw_response();break;
  case V_ACCUSATION:draw_accusation();break;case V_REPORT:draw_report();break;
+ case V_ENDING:draw_ending();break;
  case V_HELP:draw_help();break;case V_UNAVAILABLE:draw_unavailable();break;
  case V_LINKS:draw_links();break;
  }
  if(board_notice[0]){
   if(view==V_ANALYSIS)body(305,763,1104,29,wide(board_notice),15,C_MINT);
+  else if(view==V_SUSPECTS)body(305,763,1104,29,wide(board_notice),15,C_MINT);
   else if(view==V_LINKS)body(305,730,1104,40,wide(board_notice),15,C_MINT);
-  else if(view==V_ACCUSATION)body(305,686,1104,40,wide(board_notice),15,C_MINT);
  }
  if(focused_action!=A_NONE){
   keyboard_focus=-1;
@@ -990,7 +1251,8 @@ static void escape_back(void){
  case V_FOLDER_OPEN:case V_MEMO:change_view(V_FOLDER_CLOSED);break;
  case V_CASES:change_view(V_MEMO);break;
  case V_UNAVAILABLE:case V_BRIEF:change_view(V_CASES);break;
- case V_REPORT:change_view(V_ACCUSATION);break;
+ case V_REPORT:change_view(V_ENDING);break;
+ case V_ENDING:change_view(game.report.outcome==TLE_CORRECT_STRONG?V_CASES:V_ANALYSIS);break;
  case V_RESPONSE:change_view(V_SUSPECTS);break;
  default:change_view(V_BRIEF);break;
  }

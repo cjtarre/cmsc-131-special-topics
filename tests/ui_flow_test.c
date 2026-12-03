@@ -3,6 +3,7 @@
 #define WinMain tle_shell_WinMain
 #include "../src/ui/main.c"
 #undef WinMain
+#include <string.h>
 static int failures;
 #define CHECK(condition,label) do { \
     if (!(condition)) { printf("FAIL %s\n",label);++failures; } \
@@ -16,79 +17,145 @@ int main(void)
     tle_game_init(&game);
     action(A_CASE_BASE);
     CHECK(view==V_BRIEF && game.active_case==&tle_after_hours,"case action opens briefing");
-    CHECK(claim_count()==1 && evidence_count()==1,"opening presents only the first statement and clue");
+    CHECK(claim_count()==0 && evidence_count()==1,"opening holds the first statement until the question is asked");
     action(A_ANALYSIS);
-    CHECK(view==V_ANALYSIS && game.screen==TLE_INVESTIGATION,"analysis maps to core screen");
+    CHECK(view==V_SUSPECTS && game.screen==TLE_INVESTIGATION,"board directs new players to the first interview");
     CHECK(sizeof(nav_names)/sizeof(nav_names[0])==5 &&
-          wcscmp(nav_names[1],L"Evidence Board")==0 && nav_actions[1]==A_ANALYSIS,
-          "sidebar has a single Evidence Board entry");
+          wcscmp(nav_names[1],L"Suspect Interviews")==0 && nav_actions[1]==A_SUSPECTS &&
+          wcscmp(nav_names[2],L"Evidence Board")==0 && nav_actions[2]==A_ANALYSIS,
+          "sidebar orders interviews before the Evidence Board");
     action(A_INVESTIGATE);
-    CHECK(view==V_ANALYSIS,"investigation opens the merged Evidence Board");
+    CHECK(view==V_SUSPECTS && person() && person()->id==1,"investigation starts with Alex's interview");
+    action(A_QUESTION_BASE+3);
+    CHECK(claim_count()==0,"later questions cannot be asked during the first lead");
+    action(A_QUESTION_BASE+1);
+    CHECK(question_answered(1) && claim_count()==0,"optional conversation does not invent a statement");
+    action(A_COMPARE_ACCOUNT);
+    CHECK(view==V_SUSPECTS,"cannot skip the initial statement");
+    action(A_QUESTION_BASE);
+    CHECK(question_answered(0) && claim_count()==1 && claim_at(0)->record.id==101,"asking the first question collects the statement");
+    action(A_COMPARE_ACCOUNT);
+    CHECK(view==V_ANALYSIS && statement_chosen,"first interview opens the board with its statement selected");
     change_view(V_ARCHIVE);
     CHECK(view==V_ANALYSIS,"legacy archive navigation resolves to the same board");
     action(A_SUSPECT_BASE+1);
     CHECK(person() && person()->id==1,"other interviews wait until the first lead is complete");
-    action(A_SUSPECT_BASE);
     CHECK(link_step==LINK_EVIDENCE && !wizard_next(),"wizard waits for an explicit evidence choice");
     action(A_ACCUSATION);
     CHECK(view==V_ANALYSIS && board_notice[0],"early accusation redirects to the first lead inline");
     request_followup();
     CHECK(!game.reveal_unlocked && view==V_ANALYSIS && board_notice[0],"premature follow-up stays on the board with inline guidance");
-    action(A_EVIDENCE_BASE);
-    action(A_WIZARD_NEXT);
-    CHECK(link_step==LINK_STATEMENT && !wizard_next(),"wizard waits for a statement choice");
+    action(A_EVIDENCE_BASE);action(A_WIZARD_NEXT);
+    CHECK(link_step==LINK_COMPARE && !wizard_save(),"comparison is the second step; interpretation is still required");
     action(A_WIZARD_BACK);
     CHECK(link_step==LINK_EVIDENCE && evidence_chosen,"Back preserves selected evidence");
-    action(A_WIZARD_NEXT);
-    action(A_INVESTIGATE);action(A_ANALYSIS);
-    CHECK(link_step==LINK_STATEMENT && evidence_chosen,"sidebar preserves the wizard draft");
-    action(A_CLAIM_BASE);
-    action(A_WIZARD_NEXT);
-    CHECK(link_step==LINK_INTERPRETATION && !wizard_next(),"wizard waits for an interpretation choice");
-    action(A_INTERPRET_BASE+TLE_CONTRADICTS);
-    action(A_WIZARD_NEXT);
-    CHECK(link_step==LINK_REVIEW && game.link_count==0,"review does not save prematurely");
-    action(A_SAVE_LINK);
-    CHECK(link_step==LINK_SAVED && last_saved_valid && game.link_count==1,"Save files exactly one reviewed link");
+    action(A_WIZARD_NEXT);action(A_INVESTIGATE);action(A_ANALYSIS);
+    CHECK(link_step==LINK_COMPARE && evidence_chosen && statement_chosen,"sidebar preserves the comparison draft");
+    action(A_INTERPRET_BASE+TLE_SUPPORTS);
+    CHECK(game.link_count==0,"choosing an interpretation does not save prematurely");
+    action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_ANALYSIS && intro_review_needed && !game.reveal_unlocked,"first comparison gives a revision path without revealing new records");
+    action(A_REVISE_SAVED);
+    CHECK(link_step==LINK_COMPARE && !interpretation_chosen && evidence_chosen && statement_chosen,"revision keeps the record and statement but asks for a new interpretation");
+    action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);
+    CHECK(link_step==LINK_SAVED && last_saved_valid && game.link_count==1,"Save files exactly one finding directly from comparison");
     CHECK(game.links[0].claim_id==101 && game.links[0].evidence_id==201,"visible rows resolve to record IDs");
     action(A_ASK);
-    CHECK(view==V_RESPONSE && game.reveal_unlocked,"follow-up uses real NASM result");
-    CHECK(claim_count()==5 && evidence_count()==5,"unlocked cards enter UI lists");
-    action(A_SUSPECTS);action(A_SUSPECT_BASE+1);action(A_RESPONSE);
-    CHECK(view==V_RESPONSE && dialogue_person_id==2,"Sam has a distinct recorded interview");
-    action(A_SUSPECTS);action(A_SUSPECT_BASE+2);action(A_RESPONSE);
-    CHECK(view==V_RESPONSE && dialogue_person_id==3,"Jamie has a distinct recorded interview");
-    action(A_ANALYSIS);
-    action(A_CLAIM_BASE+1);action(A_EVIDENCE_BASE+1);action(A_INTERPRET_BASE+TLE_CONTRADICTS);
-    CHECK(store_link(),"Sam link stored");
-    action(A_CLAIM_BASE+2);action(A_EVIDENCE_BASE+2);action(A_INTERPRET_BASE+TLE_SUPPORTS);
-    CHECK(store_link(),"Alex alibi stored");
-    action(A_CLAIM_BASE+3);action(A_EVIDENCE_BASE+3);
-    CHECK(store_link(),"Jamie alibi stored");
-    action(A_ACCUSATION);action(A_SUSPECT_BASE+1);
+    CHECK(view==V_RESPONSE && game.reveal_unlocked,"follow-up uses the evidence evaluator");
+    CHECK(claim_count()==2 && evidence_count()==5 && claim_discovered(103),"follow-up collects Alex's later account; other accounts await interviews");
+    CHECK(!can_accuse(),"one saved link does not enable final accusation");
+    action(A_MEET_OTHERS);
+    CHECK(view==V_SUSPECTS && !person(),"first follow-up invites the player to select any suspect");
+    action(A_SUSPECT_BASE+2);action(A_QUESTION_BASE+5);
+    CHECK(claim_discovered(104) && claim_count()==3,"Jamie has a distinct question and collected account");
+    action(A_COMPARE_ACCOUNT);action(A_EVIDENCE_BASE+3);action(A_WIZARD_NEXT);
+    CHECK(claim_at((size_t)claim)->record.id==104,"comparison starts with the interview's selected statement");
+    action(A_SUSPECTS);action(A_SUSPECT_BASE+1);action(A_QUESTION_BASE+3);
+    CHECK(claim_discovered(102) && claim_count()==4 && claim_at((size_t)claim)->record.id==104,"collecting Sam's account preserves a draft despite changing visible indices");
+    action(A_QUESTION_BASE+4);
+    CHECK(claim_count()==5 && claim_discovered(105),"audit account is collected separately");
+    action(A_NEW_LINK);
+    action(A_EVIDENCE_BASE+1);action(A_WIZARD_NEXT);
+    action(A_CLAIM_BASE+1);action(A_INTERPRET_BASE+TLE_SUPPORTS);action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==2 && active_dialogue,
+          "later conversation follows the record rather than grading the interpretation");
+    action(A_SUSPECTS);action(A_SUSPECT_BASE+1);action(A_TOPIC_BASE);
+    CHECK(view==V_RESPONSE && dialogue_person_id==2,"saved finding can be discussed again from interviews");
+    action(A_NEW_LINK);action(A_EVIDENCE_BASE+1);action(A_WIZARD_NEXT);
+    action(A_CLAIM_BASE+1);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==2 && !dialogue_is_reveal && active_dialogue,
+          "Sam terminal link opens Sam's evidence-specific response, not Alex's reveal");
+    CHECK(!can_accuse(),"tutorial and one later link do not enable final accusation");
+    action(A_ACCUSATION);
+    CHECK(view==V_ANALYSIS && strstr(board_notice,"each suspect"),"early accusation gives non-spoiler readiness guidance");
+    action(A_NEW_LINK);
+    action(A_EVIDENCE_BASE+2);action(A_WIZARD_NEXT);action(A_CLAIM_BASE+2);action(A_INTERPRET_BASE+TLE_SUPPORTS);
+    action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==1 && !dialogue_is_reveal && active_dialogue,
+          "Alex alibi opens a different follow-up from the introduction");
+    CHECK(!can_accuse(),"two later accounts still require exploration of the third");
+    action(A_NEW_LINK);
+    action(A_EVIDENCE_BASE+3);action(A_WIZARD_NEXT);action(A_CLAIM_BASE+3);action(A_INTERPRET_BASE+TLE_SUPPORTS);
+    action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==3 && !dialogue_is_reveal && active_dialogue,
+          "Jamie alibi opens Jamie's follow-up");
+    CHECK(game.link_count==4,"revisiting and interviewing preserve all saved pairs");
+    CHECK(can_accuse(),"three later accounts and distinct records enable accusation");
+    TleLink original=game.links[3];
+    game.links[3].evidence_id=game.links[2].evidence_id;
+    CHECK(!can_accuse(),"repeated record cannot fulfill exploration threshold");
+    game.links[3]=original;
+    game.links[3].interpretation=TLE_CONTRADICTS;
+    CHECK(can_accuse(),"readiness does not grade theories or disclose the answer");
+    game.links[3]=original;
+    CHECK(wcscmp(outcome_heading(TLE_CORRECT_WEAK),outcome_heading(TLE_INCORRECT_SUSPECT))==0 &&
+          wcscmp(outcome_heading(TLE_CORRECT_STRONG),outcome_heading(TLE_CORRECT_WEAK))!=0,
+          "both unsuccessful outcomes have the same public title");
+    action(A_ACCUSATION);
+    CHECK(!person(),"accusation does not preselect the last interviewee");
     action(A_LINK_BASE+1);action(A_LINK_BASE+2);action(A_LINK_BASE+3);
-    action(A_REPORT);
-    CHECK(view==V_REPORT && game.report_ready,"submit action creates real report");
-    CHECK(game.report.outcome==TLE_CORRECT_STRONG,"UI-selected argument receives strong result");
+    action(A_SUSPECT_BASE);action(A_REPORT);
+    CHECK(view==V_ENDING && game.report.outcome==TLE_INCORRECT_SUSPECT && !(completed_cases&1u),
+          "wrong accusation leaves the case open");
+    action(A_RETRY);
+    CHECK(view==V_ANALYSIS && game.link_count==4,"retry preserves all evidence links");
+    action(A_ACCUSATION);action(A_SUSPECT_BASE+1);action(A_LINK_BASE+1);action(A_LINK_BASE+2);action(A_REPORT);
+    CHECK(view==V_ENDING && game.report.outcome==TLE_CORRECT_WEAK && !(completed_cases&1u),
+          "weak argument leads to an open case");
+    action(A_RETRY);action(A_ACCUSATION);action(A_SUSPECT_BASE+1);action(A_LINK_BASE+1);action(A_LINK_BASE+2);action(A_LINK_BASE+3);action(A_REPORT);
+    CHECK(view==V_ENDING && game.report_ready,"submit action opens the narrative ending");
+    CHECK(game.report.outcome==TLE_CORRECT_STRONG && (completed_cases&1u),"strong result closes the case");
+    action(A_OPEN_REPORT);CHECK(view==V_REPORT,"report is optional from ending");
+    action(A_ENDING);CHECK(view==V_ENDING,"report can return to conclusion");
+    action(A_CASES);CHECK(view==V_CASES && (completed_cases&1u),"archive retains case closure in this session");
     action(A_ANALYSIS);action(A_OPEN_REPORT);
     CHECK(view==V_REPORT && game.report.selected_count==3,"report navigation opens existing snapshot");
     /* Revise a link using visible indices; the previous export must be invalidated. */
-    interpretation=TLE_CONTRADICTS;
+    action(A_NEW_LINK);action(A_EVIDENCE_BASE+3);action(A_WIZARD_NEXT);action(A_CLAIM_BASE+3);action(A_INTERPRET_BASE+TLE_CONTRADICTS);
     CHECK(store_link() && !game.report_ready,"UI revision invalidates old report");
     for(size_t i=0;i<TLE_MAX_LINKS;i++)selected[i]=0;
     action(A_LINK_BASE+1);action(A_REMOVE);
     CHECK(game.link_count==3 && game.links[1].claim_id==103,"removal compacts records and selection state");
+    action(A_NEW_LINK);
+    action(A_EVIDENCE_BASE+4);action(A_WIZARD_NEXT);action(A_CLAIM_BASE+4);action(A_INTERPRET_BASE+TLE_CONTRADICTS);
+    action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==2 && active_dialogue &&
+          strstr(active_dialogue->question,"audit notice"),"identity record routes to Sam, not the subject ID");
+    action(A_NEW_LINK);
+    action(A_EVIDENCE_BASE);action(A_WIZARD_NEXT);action(A_CLAIM_BASE+4);action(A_INTERPRET_BASE+TLE_INSUFFICIENT);
+    action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_SUSPECTS && !dialogue_is_reveal && person() && person()->id==2,"unrelated pair returns to the relevant account without grading the link");
     uint64_t previous_session=session_id;
     action(A_CASE_BASE);
     CHECK(game.link_count==0 && !game.reveal_unlocked && session_id==previous_session+1,"new case resets links and starts timer session");
     int any=0;for(size_t i=0;i<TLE_MAX_LINKS;i++)any|=selected[i];
     CHECK(!any && evidence==0 && claim==0,"new case resets UI selections");
-    action(A_ANALYSIS);
+    CHECK(claim_count()==0 && answered_questions==0,"new case clears interview discoveries");
+    action(A_INVESTIGATE);action(A_QUESTION_BASE);action(A_COMPARE_ACCOUNT);
     action(A_EVIDENCE_BASE);action(A_WIZARD_NEXT);
-    action(A_CLAIM_BASE);action(A_WIZARD_NEXT);
-    action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_WIZARD_NEXT);action(A_SAVE_LINK);
+    action(A_CLAIM_BASE);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);
     action(A_MANAGE);action(A_LINK_BASE);action(A_EDIT_LINK);
-    CHECK(view==V_ANALYSIS && link_step==LINK_REVIEW && wizard_ready(),"Edit restores a saved link into review");
+    CHECK(view==V_ANALYSIS && link_step==LINK_COMPARE && wizard_ready(),"Edit restores a saved finding into comparison");
     action(A_SAVE_LINK);
     CHECK(game.link_count==1,"editing an existing pair does not duplicate it");
     action(A_NEW_LINK);
@@ -125,6 +192,6 @@ int main(void)
     ReleaseDC(hwnd,screen);
 #endif
     DestroyWindow(hwnd);
-    printf("%d failure(s). Windows UI-action integration; visual checks are separate.\n",failures);
+    printf("%d failure(s). UI-action integration; visual checks are separate.\n",failures);
     return failures?1:0;
 }
