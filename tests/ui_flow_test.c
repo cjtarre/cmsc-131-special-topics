@@ -26,6 +26,9 @@ int main(void)
           "sidebar orders interviews before the Evidence Board");
     action(A_INVESTIGATE);
     CHECK(view==V_SUSPECTS && person() && person()->id==1,"investigation starts with Alex's interview");
+    InterviewChoice options[4];
+    CHECK(interview_choices(person(),0,options,4)==2 && options[0].action==A_QUESTION_BASE && options[1].action==A_QUESTION_BASE+1,
+          "first interview exposes exactly two questions");
     action(A_QUESTION_BASE+3);
     CHECK(claim_count()==0,"later questions cannot be asked during the first lead");
     action(A_QUESTION_BASE+1);
@@ -79,7 +82,10 @@ int main(void)
     action(A_CLAIM_BASE+1);action(A_INTERPRET_BASE+TLE_SUPPORTS);action(A_SAVE_LINK);action(A_ASK);
     CHECK(view==V_RESPONSE && dialogue_person_id==2 && active_dialogue,
           "later conversation follows the record rather than grading the interpretation");
-    action(A_SUSPECTS);action(A_SUSPECT_BASE+1);action(A_TOPIC_BASE);
+    action(A_SUSPECTS);action(A_SUSPECT_BASE+1);
+    CHECK(interview_choices(person(),0,options,4)==3 && options[2].action==A_TOPIC_BASE,
+          "Sam's saved finding appears after his two questions");
+    action(A_TOPIC_BASE);
     CHECK(view==V_RESPONSE && dialogue_person_id==2,"saved finding can be discussed again from interviews");
     action(A_NEW_LINK);action(A_EVIDENCE_BASE+1);action(A_WIZARD_NEXT);
     action(A_CLAIM_BASE+1);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);action(A_ASK);
@@ -94,6 +100,9 @@ int main(void)
     CHECK(view==V_RESPONSE && dialogue_person_id==1 && !dialogue_is_reveal && active_dialogue,
           "Alex alibi opens a different follow-up from the introduction");
     CHECK(!can_accuse(),"two later accounts still require exploration of the third");
+    action(A_SUSPECTS);action(A_SUSPECT_BASE);
+    CHECK(interview_choices(person(),0,options,4)==4 && options[3].action==A_TOPIC_BASE+1,
+          "Alex's three questions and saved follow-up remain accessible");
     action(A_NEW_LINK);
     action(A_EVIDENCE_BASE+3);action(A_WIZARD_NEXT);action(A_CLAIM_BASE+3);action(A_INTERPRET_BASE+TLE_SUPPORTS);
     action(A_SAVE_LINK);action(A_ASK);
