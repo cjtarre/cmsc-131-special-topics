@@ -14,9 +14,77 @@ int main(void)
     hwnd=CreateWindowExW(0,L"STATIC",L"TLE UI flow check",WS_POPUP,
                          0,0,1,1,NULL,NULL,GetModuleHandleW(NULL),NULL);
     if(!hwnd){fprintf(stderr,"Could not create hidden test window.\n");return 1;}
+    const wchar_t *expected_portraits[3][4]={
+        {L"assets/portraits/case001/elena.bmp",L"assets/portraits/case001/alex.bmp",L"assets/portraits/case001/sam.bmp",L"assets/portraits/case001/jamie.bmp"},
+        {L"assets/portraits/case002/clara.bmp",L"assets/portraits/case002/felix.bmp",L"assets/portraits/case002/nico.bmp",L"assets/portraits/case002/bea.bmp"},
+        {L"assets/portraits/case003/isla.bmp",L"assets/portraits/case003/mira.bmp",L"assets/portraits/case003/enzo.bmp",L"assets/portraits/case003/lia.bmp"}
+    };
+    int paths_ok=1,slots_ok=1,seen[PORTRAIT_SLOT_COUNT]={0};
+    for(int c=1;c<=3;c++)for(int p=0;p<4;p++){
+        const wchar_t *path=portrait_path(c,p);
+        int slot=portrait_slot(c,p);
+        if(!path || wcscmp(path,expected_portraits[c-1][p])!=0)paths_ok=0;
+        if(slot<0 || slot>=PORTRAIT_SLOT_COUNT || seen[slot])slots_ok=0;
+        else seen[slot]=1;
+    }
+    CHECK(paths_ok,"all twelve portraits map to their own case and character");
+    CHECK(slots_ok,"portrait cache slots are unique across cases and victims");
+    CHECK(!portrait_path(0,1) && !portrait_path(4,1) && !portrait_path(1,-1) && !portrait_path(1,4),
+          "invalid portrait identifiers have no asset path");
+    CHECK(!portrait_bitmap(4,1) && !portrait_bitmap(1,4),"invalid portrait identifiers cannot load assets");
+    const VictimProfile *v1=victim_profile(1),*v2=victim_profile(2),*v3=victim_profile(3);
+    CHECK(v1 && v2 && v3 && wcscmp(v1->name,L"Dr. Elena Santos")==0 &&
+          wcscmp(v2->name,L"Clara Mendoza")==0 && wcscmp(v3->name,L"Isla Santos")==0,
+          "each briefing maps to its own victim");
+    CHECK(v1 && v2 && v3 && wcscmp(v1->role,L"Laboratory director")==0 &&
+          wcscmp(v2->role,L"Production director")==0 && wcscmp(v3->role,L"Gallery researcher")==0,
+          "victim roles match the case roster");
+    CHECK(!victim_profile(0) && !victim_profile(4),"unknown cases have no victim profile");
     tle_game_init(&game);
+    for(size_t i=1;i<=2;i++){
+        action(A_CASE_BASE+(int)i);
+        const TleCaseInfo *info=tle_case_at(i);
+        const TleCaseStory *s=story_preview();
+        /* Once the analyst activates a case, validate normal routing instead. */
+        if(info && info->content){
+            CHECK(view==V_BRIEF && game.active_case==info && !s && content(),
+                  "ready case uses the production briefing rather than the preview");
+            continue;
+        }
+        CHECK(view==V_BRIEF && game.active_case==info && s && !content(),"pending story opens its own briefing");
+        if(!s)continue;
+        CHECK(tle_case_validate(info,NULL,0)==TLE_CASE_PENDING && s->suspect_count==3,
+              "story preview does not mark the case ready or add a victim as a suspect");
+        action(A_INVESTIGATE);
+        CHECK(view==V_STORY && story_suspect()==&s->suspects[0] && !story_answer(),"preview starts at the first suspect with no selected answer");
+        int all_questions=1;
+        for(size_t j=0;j<s->suspect_count;j++){
+            action(A_STORY_PERSON_BASE+(int)j);
+            if(story_suspect()!=&s->suspects[j])all_questions=0;
+            size_t count=0;
+            for(size_t q=0;q<s->interview_count;q++)if(s->interviews[q].suspect_id==s->suspects[j].id){
+                action(A_STORY_QUESTION_BASE+(int)q);
+                if(story_answer()!=&s->interviews[q])all_questions=0;
+                count++;
+            }
+            if(!count || count>4)all_questions=0;
+        }
+        CHECK(all_questions,"each story suspect has readable scripted questions and responses");
+        const TleDialogue *last=story_answer();
+        action(A_STORY_QUESTION_BASE); /* belongs to the first suspect, not the last */
+        CHECK(story_answer()==last,"unrelated preview question cannot replace the selected answer");
+        action(A_ANALYSIS);action(A_ACCUSATION);action(A_SAVE_LINK);action(A_REPORT);
+        CHECK(view==V_STORY && !game.link_count && !game.reveal_unlocked && !game.report_ready && !claim_count(),
+              "preview cannot evaluate evidence, unlock records, or produce a verdict");
+        action(A_BRIEF);
+        CHECK(view==V_BRIEF && story_preview()==s,"preview returns to the correct briefing");
+        action(A_CASES);
+        CHECK(view==V_CASES,"preview returns to the archive");
+    }
     action(A_CASE_BASE);
     CHECK(view==V_BRIEF && game.active_case==&tle_after_hours,"case action opens briefing");
+    CHECK(content()->suspect_count==3 && !tle_case_suspect(game.active_case,0),
+          "victim remains outside the selectable suspect roster");
     CHECK(claim_count()==0 && evidence_count()==1,"opening holds the first statement until the question is asked");
     action(A_ANALYSIS);
     CHECK(view==V_SUSPECTS && game.screen==TLE_INVESTIGATION,"board directs new players to the first interview");
@@ -26,6 +94,20 @@ int main(void)
           "sidebar orders interviews before the Evidence Board");
     action(A_INVESTIGATE);
     CHECK(view==V_SUSPECTS && person() && person()->id==1,"investigation starts with Alex's interview");
+    CHECK(wcscmp(first_interview_title(),L"Interview Alex")==0 &&
+          wcscmp(first_record_action(),L"EXAMINE THE ENTRY LOG")==0,"After Hours retains its opening labels");
+    /* A temporary case fixture proves the UI derives its name from case data. */
+    TleCaseInfo alternate=tle_after_hours;
+    TleCaseContent alternate_content=*alternate.content;
+    TleSuspect alternate_suspects[3];
+    memcpy(alternate_suspects,alternate_content.suspects,sizeof(alternate_suspects));
+    alternate_suspects[0].name="Felix Ramos";
+    alternate_content.suspects=alternate_suspects;alternate.content=&alternate_content;
+    game.active_case=&alternate;
+    CHECK(wcscmp(first_interview_title(),L"Interview Felix")==0 &&
+          wcscmp(first_record_action(),L"EXAMINE THE FIRST RECORD")==0 &&
+          wcscmp(current_objective(),L"Finish the initial interview.")==0,"other guided cases use their own opening labels");
+    game.active_case=&tle_after_hours;
     InterviewChoice options[4];
     CHECK(interview_choices(person(),0,options,4)==2 && options[0].action==A_QUESTION_BASE && options[1].action==A_QUESTION_BASE+1,
           "first interview exposes exactly two questions");
@@ -125,6 +207,14 @@ int main(void)
           "Jamie alibi opens Jamie's follow-up");
     CHECK(game.link_count==4,"revisiting and interviewing preserve all saved pairs");
     CHECK(can_accuse(),"three later accounts and distinct records enable accusation");
+    /* A guided non-tutorial case may use identity evidence as part of exploration. */
+    game.active_case=&alternate;
+    TleLink saved_later=game.links[1];
+    game.links[1].claim_id=105;game.links[1].evidence_id=205;
+    CHECK(can_accuse(),"other guided cases count identity findings under their actual speaker");
+    game.links[1].evidence_id=game.links[2].evidence_id;
+    CHECK(!can_accuse(),"other guided cases also require distinct expanded records");
+    game.links[1]=saved_later;game.active_case=&tle_after_hours;
     TleLink original=game.links[3];
     game.links[3].evidence_id=game.links[2].evidence_id;
     CHECK(!can_accuse(),"repeated record cannot fulfill exploration threshold");
@@ -249,6 +339,24 @@ int main(void)
         int compare_cta=0;
         for(int i=0;i<hit_count;i++)if(hits[i].action==A_COMPARE_ACCOUNT && hits[i].bounds.top>=803)compare_cta=1;
         CHECK(compare_cta,"after both answers the primary action opens the comparison");
+        for(size_t i=1;i<=2;i++){
+            const TleCaseInfo *info=tle_case_at(i);
+            if(!info || info->content)continue;
+            action(A_CASE_BASE+(int)i);draw();
+            int preview_cta=0;
+            for(int j=0;j<hit_count;j++)if(hits[j].action==A_INVESTIGATE)preview_cta=1;
+            CHECK(preview_cta,"story briefing offers an interview preview action");
+            action(A_INVESTIGATE);draw();
+            int switches=0,questions=0,analysis_hit=0;
+            for(int j=0;j<hit_count;j++){
+                int a=hits[j].action;
+                if(a>=A_STORY_PERSON_BASE && a<A_STORY_PERSON_BASE+3)switches++;
+                if(a>=A_STORY_QUESTION_BASE && a<A_STORY_QUESTION_BASE+TLE_MAX_INTERVIEW_QUESTIONS)questions++;
+                if(a==A_ANALYSIS || a==A_ACCUSATION || a==A_REPORT || a==A_SAVE_LINK)analysis_hit=1;
+            }
+            CHECK(switches==3 && questions>0 && !analysis_hit,
+                  "preview layout exposes dialogue controls but no analysis or verdict actions");
+        }
         SelectObject(layout_dc,previous_bitmap);
     }
     if(layout_bitmap)DeleteObject(layout_bitmap);

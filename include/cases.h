@@ -100,6 +100,18 @@ typedef struct {
     size_t question_count;
 } TleCaseContent;
 
+/* Read-only narrative preview. No evaluator records, reveal rules or verdicts.
+   Case writers may reuse the roster and dialogue when supplying complete content. */
+typedef struct {
+    const char *hook;
+    const char *briefing;
+    const char *objective;
+    const TleSuspect *suspects;
+    size_t suspect_count;
+    const TleDialogue *interviews;
+    size_t interview_count;
+} TleCaseStory;
+
 typedef struct {
     int id;
     const char *title;
@@ -107,6 +119,8 @@ typedef struct {
     const char *status;
     /* NULL means the case writer has not supplied the content yet. */
     const TleCaseContent *content;
+    /* Optional presentation-only story while the production content is NULL. */
+    const TleCaseStory *story;
 } TleCaseInfo;
 
 typedef enum {
