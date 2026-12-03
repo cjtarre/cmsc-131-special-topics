@@ -41,6 +41,9 @@ static const COLORREF C_MINT=RGB(147,203,181);
 static const COLORREF C_PAPER=RGB(236,228,212), C_INK=RGB(40,43,42);
 static const COLORREF C_FOLDER=RGB(142,111,68), C_FOLDER_LIGHT=RGB(169,134,83);
 static int high_contrast;
+/* Case 001 assets are loaded once on demand and freed on exit. */
+static HBITMAP portrait_cache[3];
+static int portrait_attempted[3];
 
 enum View { V_HOME,V_FOLDER_CLOSED,V_FOLDER_OPEN,V_MEMO,V_CASES,V_BRIEF,
  V_ARCHIVE,V_ANALYSIS,V_SUSPECTS,V_RESPONSE,V_ACCUSATION,V_REPORT,V_HELP,V_UNAVAILABLE,V_LINKS,V_ENDING };
@@ -327,6 +330,62 @@ static void card(int x,int y,int w,int h,const wchar_t*s){
   label(x+23,y+19,w-46,s);
   line(x+23,y+53,w-46,C_EDGE);
 }
+/* IDs are stable; never infer a portrait from the selected row or verdict. */
+static const wchar_t *portrait_path(int case_id,int32_t person_id){
+ if(case_id!=1)return NULL;
+ switch(person_id){
+ case 1:return L"assets/portraits/case001/alex.bmp";
+ case 2:return L"assets/portraits/case001/sam.bmp";
+ case 3:return L"assets/portraits/case001/jamie.bmp";
+ default:return NULL;
+ }
+}
+static HBITMAP portrait_bitmap(int case_id,int32_t person_id){
+ const wchar_t *path=portrait_path(case_id,person_id);
+ if(!path)return NULL;
+ int slot=(int)person_id-1;
+ if(!portrait_attempted[slot]){
+  portrait_attempted[slot]=1;
+  portrait_cache[slot]=(HBITMAP)LoadImageW(NULL,path,IMAGE_BITMAP,0,0,LR_LOADFROMFILE|LR_CREATEDIBSECTION);
+  /* Also support starting the executable directly from build/. */
+  if(!portrait_cache[slot]){
+   wchar_t relative[MAX_PATH];
+   swprintf(relative,MAX_PATH,L"../%ls",path);
+   portrait_cache[slot]=(HBITMAP)LoadImageW(NULL,relative,IMAGE_BITMAP,0,0,LR_LOADFROMFILE|LR_CREATEDIBSECTION);
+  }
+ }
+ return portrait_cache[slot];
+}
+static void draw_portrait(int x,int y,int w,int h,const TleSuspect *p){
+ rect(x,y,w,h,C_PANEL2,0);
+ HBITMAP image=p && game.active_case && !high_contrast?portrait_bitmap(game.active_case->id,p->id):NULL;
+ BITMAP info={0};
+ if(image && GetObjectW(image,(int)sizeof(info),&info)==(int)sizeof(info) && info.bmWidth>0 && info.bmHeight>0){
+  HDC source=CreateCompatibleDC(dc);
+  if(source){
+   HGDIOBJ old=SelectObject(source,image);
+   if(old && old!=HGDI_ERROR){
+    int dw=w,dh=(int)((double)w*info.bmHeight/info.bmWidth);
+    if(dh>h){dh=h;dw=(int)((double)h*info.bmWidth/info.bmHeight);}
+    if(dw>0 && dh>0){
+     int old_mode=SetStretchBltMode(dc,COLORONCOLOR);
+     BOOL drawn=StretchBlt(dc,x+(w-dw)/2,y+(h-dh)/2,dw,dh,source,0,0,info.bmWidth,info.bmHeight,SRCCOPY);
+     if(old_mode)SetStretchBltMode(dc,old_mode);
+     SelectObject(source,old);DeleteDC(source);
+     if(drawn){border(x,y,w,h,C_EDGE,0);return;}
+    }else{SelectObject(source,old);DeleteDC(source);}
+   }else DeleteDC(source);
+  }
+ }
+ /* Neutral fallback for missing files, later cases and high contrast mode. */
+ int unit=w<h?w:h;
+ HBRUSH brush=CreateSolidBrush(color_for(C_MUTED));
+ HGDIOBJ old_brush=SelectObject(dc,brush),old_pen=SelectObject(dc,GetStockObject(NULL_PEN));
+ Ellipse(dc,x+w/2-unit/6,y+h/8,x+w/2+unit/6,y+h/8+unit/3);
+ RoundRect(dc,x+w/2-unit/3,y+h/2,x+w/2+unit/3,y+h-h/10,unit/4,unit/4);
+ SelectObject(dc,old_pen);SelectObject(dc,old_brush);DeleteObject(brush);
+ border(x,y,w,h,C_EDGE,0);
+}
 static void status(int x,int y,int w,const wchar_t*s,COLORREF c){
   rect(x,y,w,32,C_PANEL2,9);border(x,y,w,32,c,9);
   text(x+10,y+6,w-20,21,s,12,1,c,DT_LEFT|DT_SINGLELINE);
@@ -542,9 +601,13 @@ static void draw_brief(void){
  body(140,625,679,65,c->guide?wide(c->guide->first_objective):L"Read the records. Test each statement. Follow a lead. Accuse only with evidence.",17,C_WHITE);
  card(935,294,414,440,L"CASE DETAILS");
  label(966,375,344,L"PERSONS OF INTEREST");
- for(size_t i=0;i<c->suspect_count && i<3;i++)
-  body(965,419+(int)i*58,337,52,wide(c->suspects[i].name),20,C_WHITE);
- label(966,635,344,L"EVIDENCE-BASED INTERVIEWS");
+ for(size_t i=0;i<c->suspect_count && i<3;i++){
+  const TleSuspect *p=&c->suspects[i];int y=407+(int)i*87;
+  draw_portrait(962,y,64,70,p);
+  title(1041,y+7,280,wide(p->name),19);
+  body(1041,y+35,280,32,wide(p->role),15,C_MUTED);
+ }
+ label(966,683,344,L"EVIDENCE-BASED INTERVIEWS");
  button(845,779,235,51,L"BACK TO CASE FILES",A_CASES,0);
  button(1104,779,244,51,L"BEGIN INVESTIGATION",A_INVESTIGATE,1);footer();
 }
@@ -631,8 +694,7 @@ static void draw_legacy_suspects(void){
  workspace(3,L"CASE FILE / INTERVIEWS",intro_active()?L"Interview Alex":L"Suspect Interviews",
   intro_active()?L"Start with what Alex told the investigators.":L"Choose a person, read their account, and check it against the records.");
  card(305,270,375,490,L"PERSON OF INTEREST");
- rect(329,344,326,160,C_PANEL2,8);border(329,344,326,160,C_EDGE,8);
- text(358,403,271,38,L"SUSPECT FILE",18,1,C_GOLD,DT_CENTER|DT_VCENTER);
+ draw_portrait(418,343,147,160,p);
  title(328,526,331,p?wide(p->name):L"Select a suspect",26);
  body(329,568,327,36,p?wide(p->role):L"",17,C_MUTED);
  label(329,608,326,intro_active()?L"FIRST INTERVIEW":L"SELECT A SUSPECT");
@@ -679,7 +741,11 @@ static void draw_suspects(void){
    select_row(319,y,229,60,wide(c->suspects[i].name),suspect==(int)i,A_SUSPECT_BASE+(int)i);
   else{rect(319,y,229,60,C_PANEL,7);body(333,y+9,200,25,wide(c->suspects[i].name),15,C_MUTED);body(333,y+33,200,20,L"Available later",12,C_MUTED);}
  }
- if(p){label(322,591,223,L"PERSON OF INTEREST");body(322,623,222,36,wide(p->name),19,C_WHITE);body(322,664,222,45,wide(p->role),15,C_MUTED);}
+ if(p){
+  draw_portrait(372,565,124,135,p);
+  body(322,708,222,26,wide(p->name),18,C_WHITE);
+  body(322,735,222,22,wide(p->role),14,C_MUTED);
+ }
  card(577,270,832,220,L"CHOOSE A QUESTION");
  int y=342;
  for(size_t i=0;i<c->question_count;i++)if(p && question_available(i) && c->questions[i].dialogue.suspect_id==p->id){
@@ -722,11 +788,12 @@ static void draw_response(void){
   is_reveal?L"The account has changed. Check the later time window.":
             L"Review the response, then continue the investigation.");
  card(305,269,359,490,L"PERSON OF INTEREST");
- title(326,352,309,speaker?wide(speaker->name):L"Interview",27);
- body(327,414,300,65,speaker?wide(speaker->role):L"",18,C_MUTED);
- body(327,505,300,132,is_reveal?L"New records are available. Interview the other suspects to collect their accounts.":
-      L"Keep the account in mind. Let the records test it.",18,C_WHITE);
- status(325,680,257,L"INTERVIEW / RECORDED",C_MINT);
+ draw_portrait(404,340,160,174,speaker);
+ title(326,526,309,speaker?wide(speaker->name):L"Interview",25);
+ body(327,562,300,32,speaker?wide(speaker->role):L"",17,C_MUTED);
+ body(327,604,300,91,is_reveal?L"New records are available. Interview the other suspects to collect their accounts.":
+      L"Keep the account in mind. Let the records test it.",16,C_WHITE);
+ status(325,715,257,L"INTERVIEW / RECORDED",C_MINT);
  card(684,269,725,490,L"INTERVIEW TRANSCRIPT");
  label(707,350,672,L"QUESTION");body(709,385,660,64,wide(question),18,C_WHITE);
  line(709,454,674,C_EDGE);label(707,480,672,L"RECORDED RESPONSE");
@@ -783,7 +850,10 @@ static void draw_accusation(void){
  card(305,268,489,443,L"STEP 01 / ACCUSED PERSON");
  for(size_t i=0;i<c->suspect_count && i<3;i++){
   wchar_t item[140];swprintf(item,140,L"%ls / %ls",wide(c->suspects[i].name),wide(c->suspects[i].role));
-  select_row(326,340+(int)i*77,447,65,item,suspect==(int)i,A_SUSPECT_BASE+(int)i);
+  int y=340+(int)i*77;
+  select_row(326,y,371,65,item,suspect==(int)i,A_SUSPECT_BASE+(int)i);
+  draw_portrait(710,y,60,65,&c->suspects[i]);
+  add_hit(710,y,60,65,A_SUSPECT_BASE+(int)i);
  }
  label(326,590,435,L"BUILD YOUR ARGUMENT");
  body(326,617,435,84,game.active_case==&tle_after_hours?
@@ -1302,6 +1372,7 @@ static LRESULT CALLBACK wndproc(HWND window,UINT msg,WPARAM wp,LPARAM lp){
   return 0;
  case WM_DESTROY:
   KillTimer(window,FOLDER_TIMER);
+  for(int i=0;i<3;i++)if(portrait_cache[i])DeleteObject(portrait_cache[i]);
   for(int a=0;a<2;a++)for(int b=0;b<2;b++)for(int i=0;i<101;i++)if(fonts[a][b][i])DeleteObject(fonts[a][b][i]);
   PostQuitMessage(0);return 0;
  }
