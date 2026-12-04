@@ -1,15 +1,14 @@
-# Case 002 and 003 — Analysis Handoff
+# Case 002 — Analysis Handoff
 
-The shared interface, portrait mapping, briefings, and scripted interview previews are ready. The two cases are not yet playable investigations. `TleCaseInfo.story` is read-only narrative data; `TleCaseInfo.content` remains `NULL`. The archive offers a story preview instead of a playable case. After Hours remains the reference implementation.
+The shared interface, portrait mapping, briefings, and scripted interviews are ready. The Final Bow is still a story preview: `TleCaseInfo.story` is read-only narrative data; `TleCaseInfo.content` remains `NULL`. After Hours and The Midnight Exhibit are complete case implementations.
 
 ## Scope for the case analyst
 
-Work in `src/cases/final_bow.c` or `src/cases/midnight_exhibit.c`. Reuse the roster and dialogue already defined in that file. Avoid changing shared UI or the NASM contract unless a verified limitation requires coordination.
+Work in `src/cases/final_bow.c`. Reuse the roster and dialogue already defined in that file. Avoid changing shared UI or the NASM contract unless a verified limitation requires coordination.
 
 | Case | Setting | Analysis focus | Suspect IDs |
 | --- | --- | --- | --- |
 | The Final Bow | University theater | Compare alibis against timed observations; distinguish an automated system event from physical presence | 1 Felix, 2 Nico, 3 Bea |
-| The Midnight Exhibit | University gallery | Connect visitor credentials to verified identities and evaluate accounts | 1 Mira, 2 Enzo, 3 Lia |
 
 Victim portraits use presentation-only person ID 0. Do not add victims to the suspect arrays.
 
@@ -23,7 +22,7 @@ Victim portraits use presentation-only person ID 0. Do not add victims to the su
 6. Ensure the expanded case has an account from each of the three suspects and at least three distinct expanded records so the shared accusation-readiness rule can be met.
 7. Populate `TleCaseContent` and set `.content = &content` only once all required fields are valid. The production UI then takes precedence automatically; keep `.story` as a narrative reference or remove it when no longer needed.
 
-For The Midnight Exhibit, the incident occurs at 11:55–11:57 p.m. on the evening before the discovery. The 12:05 a.m. discovery is narrative-only; numeric evaluator times must be within one calendar day (0–1439 minutes).
+Numeric evaluator times must be within one calendar day (0–1439 minutes).
 
 See [INTERFACES.md](INTERFACES.md), [CONTRIBUTING.md](../CONTRIBUTING.md), and `src/cases/after_hours.c` for the shared interface and a complete example. Do not duplicate the assembly evaluator or change record offsets to accommodate a story.
 
@@ -35,4 +34,4 @@ See [INTERFACES.md](INTERFACES.md), [CONTRIBUTING.md](../CONTRIBUTING.md), and `
 - `make check-cases` (completed cases must report READY; pending cases deliberately keep the command nonzero)
 - Play the new case end to end on Windows, including an incorrect or incomplete accusation, a successful accusation, report export, and case switching.
 
-The narrative preview does not grade claims, save evidence links, unlock records, or close a case. It is deliberately separate from the production investigation. No culprit or accepted argument has been set in the two preview case definitions.
+The narrative preview does not grade claims, save evidence links, unlock records, or close a case. It is deliberately separate from the production investigation. No culprit or accepted argument has been set in The Final Bow preview.

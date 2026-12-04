@@ -9,6 +9,94 @@ static int failures;
     if (!(condition)) { printf("FAIL %s\n",label);++failures; } \
     else { printf("PASS %s\n",label); } \
 } while (0)
+/* Select records through the same paged wizard actions used by the player. */
+static int midnight_save(int32_t claim_id,int32_t evidence_id,int result)
+{
+    action(A_NEW_LINK);
+    size_t e=0,c=0;
+    while(e<evidence_count() && evidence_at(e)->record.id!=evidence_id)e++;
+    while(c<claim_count() && claim_at(c)->record.id!=claim_id)c++;
+    if(e==evidence_count() || c==claim_count())return 0;
+    for(size_t page=evidence_page;page<e/4;page++)action(A_ENEXT);
+    if(evidence_page!=e/4)return 0;
+    action(A_EVIDENCE_BASE+(int)e);action(A_WIZARD_NEXT);
+    for(size_t page=claim_page;page<c/4;page++)action(A_CNEXT);
+    if(claim_page!=c/4)return 0;
+    action(A_CLAIM_BASE+(int)c);action(A_INTERPRET_BASE+result);action(A_SAVE_LINK);
+    return link_step==LINK_SAVED && last_saved_valid &&
+           last_saved_link.claim_id==claim_id && last_saved_link.evidence_id==evidence_id &&
+           last_saved_link.interpretation==result;
+}
+static void check_midnight(void)
+{
+    char report[8192],error[200];
+    const TleCaseInfo *info=&tle_midnight_exhibit;
+    CHECK(tle_case_validate(info,error,sizeof(error))==TLE_CASE_READY,"Midnight Exhibit has valid production data");
+    action(A_CASE_BASE+2);
+    CHECK(view==V_BRIEF && game.active_case==info && !story_preview(),"Midnight Exhibit opens the playable briefing");
+    if(game.active_case!=info || !content())return;
+    CHECK(!tle_case_suspect(info,0) && content()->suspect_count==3,"Midnight victim is not selectable");
+    CHECK(claim_count()==0 && evidence_count()==1 && !can_accuse(),"Midnight begins with only the first record");
+    action(A_INVESTIGATE);
+    CHECK(person() && person()->id==1 && wcscmp(first_interview_title(),L"Interview Mira")==0,"Midnight starts with Mira");
+    action(A_QUESTION_BASE);action(A_ANALYSIS);
+    CHECK(view==V_SUSPECTS && !initial_interview_complete(),"Midnight requires both opening questions");
+    action(A_QUESTION_BASE+1);
+    CHECK(midnight_save(501,601,TLE_SUPPORTS),"Midnight stores an initial incorrect theory");
+    action(A_ASK);
+    CHECK(!game.reveal_unlocked && intro_review_needed,"Midnight rejects incorrect opening interpretation");
+    action(A_REVISE_SAVED);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);action(A_ASK);
+    CHECK(view==V_RESPONSE && game.reveal_unlocked && claim_discovered(503) && evidence_count()==7 && game.link_count==1,
+          "Midnight reveal unlocks seven records and Mira's later account");
+    action(A_MEET_OTHERS);action(A_SUSPECT_BASE+1);
+    action(A_QUESTION_BASE+3);action(A_QUESTION_BASE+4);action(A_QUESTION_BASE+5);
+    CHECK(claim_discovered(502) && claim_discovered(505) && claim_discovered(506),"Midnight collects Enzo's three claims");
+    action(A_SUSPECT_BASE+2);action(A_QUESTION_BASE+6);action(A_QUESTION_BASE+7);
+    CHECK(claim_count()==6 && claim_discovered(504),"Midnight collects Lia's account and context");
+    CHECK(midnight_save(502,602,TLE_INSUFFICIENT),"Midnight early entry can be filed as inconclusive");
+    TleEvaluatedLink evaluated;
+    CHECK(tle_game_evaluate_link(&game,last_saved_link,&evaluated)==TLE_ACTION_OK && evaluated.computed==TLE_INSUFFICIENT,
+          "Midnight evaluator does not treat an earlier entry as proof of later absence");
+    CHECK(midnight_save(502,607,TLE_CONTRADICTS),"Midnight later entry contradicts the denial");
+    CHECK(tle_game_evaluate_link(&game,last_saved_link,&evaluated)==TLE_ACTION_OK && evaluated.interpretation_correct==1,
+          "Midnight timed entry evaluates correctly");
+    CHECK(midnight_save(506,606,TLE_CONTRADICTS),"Midnight revision signature provides separate motive evidence");
+    CHECK(tle_game_evaluate_link(&game,last_saved_link,&evaluated)==TLE_ACTION_OK && evaluated.interpretation_correct==1,
+          "Midnight revision identity evaluates correctly");
+    CHECK(tle_game_evaluate_link(&game,(TleLink){505,606,TLE_INSUFFICIENT},&evaluated)==TLE_ACTION_OK && evaluated.computed==TLE_INSUFFICIENT,
+          "Midnight a signature about another subject cannot establish credential identity");
+    CHECK(midnight_save(505,605,TLE_CONTRADICTS),"Midnight files the credential identity contradiction");
+    action(A_ASK);
+    CHECK(view==V_RESPONSE && dialogue_person_id==2 && active_dialogue && strstr(active_dialogue->question,"V-017"),
+          "Midnight credential follow-up routes to Enzo, not credential subject ID");
+    CHECK(!can_accuse(),"Midnight multiple findings about Enzo alone do not enable accusation");
+    CHECK(midnight_save(503,603,TLE_SUPPORTS),"Midnight files Mira's continuous alibi");
+    CHECK(!can_accuse(),"Midnight still requires Lia's account");
+    CHECK(midnight_save(504,604,TLE_SUPPORTS) && can_accuse(),"Midnight three distinct speakers and records unlock accusation");
+    /* Saved indices: opening 0, early entry 1, late entry 2, revision 3,
+       credential 4, Mira 5, Lia 6. */
+    action(A_ACCUSATION);action(A_SUSPECT_BASE);action(A_LNEXT);
+    action(A_LINK_BASE+4);action(A_LINK_BASE+5);action(A_LINK_BASE+6);action(A_REPORT);
+    CHECK(view==V_ENDING && game.report_ready && game.report.outcome==TLE_INCORRECT_SUSPECT && !(completed_cases&4u) && !closed_subject(),
+          "Midnight incorrect accusation stays open without revealing culprit");
+    CHECK(tle_report_format(&game.report,report,sizeof(report))>0 && !strstr(report,content()->solution),"Midnight wrong report withholds solution");
+    action(A_RETRY);action(A_ACCUSATION);action(A_SUSPECT_BASE+1);action(A_LNEXT);
+    action(A_LINK_BASE+4);action(A_LINK_BASE+5);action(A_REPORT);
+    CHECK(view==V_ENDING && game.report.outcome==TLE_CORRECT_WEAK && !(completed_cases&4u) && !closed_subject(),"Midnight incomplete argument stays open");
+    CHECK(tle_report_format(&game.report,report,sizeof(report))>0 && !strstr(report,content()->solution),"Midnight weak report withholds solution");
+    action(A_RETRY);action(A_ACCUSATION);action(A_SUSPECT_BASE+1);action(A_LNEXT);
+    action(A_LINK_BASE+6);action(A_LINK_BASE+4);action(A_LINK_BASE+5);action(A_REPORT);
+    CHECK(view==V_ENDING && game.report.outcome==TLE_CORRECT_STRONG && (completed_cases&4u) && closed_subject() && closed_subject()->id==2,
+          "Midnight accepted credential and two alibis close the case");
+    CHECK(tle_report_format(&game.report,report,sizeof(report))>0 && strstr(report,content()->solution) && strstr(report,content()->epilogue),
+          "Midnight successful report includes the resolution and epilogue");
+    CHECK(tle_report_save(&game,"build/test-midnight-report.txt",error,sizeof(error)),"Midnight report exports to a text file");
+    remove("build/test-midnight-report.txt");
+    action(A_OPEN_REPORT);CHECK(view==V_REPORT,"Midnight opens the accepted report");
+    action(A_CASES);action(A_CASE_BASE);
+    CHECK(game.active_case==&tle_after_hours && !game.link_count && !game.reveal_unlocked && !game.report_ready && (completed_cases&4u),
+          "Midnight case switching resets investigation but retains session completion");
+}
 int main(void)
 {
     hwnd=CreateWindowExW(0,L"STATIC",L"TLE UI flow check",WS_POPUP,
@@ -363,6 +451,7 @@ int main(void)
     if(layout_dc)DeleteDC(layout_dc);
     ReleaseDC(hwnd,screen);
 #endif
+    check_midnight();
     DestroyWindow(hwnd);
     printf("%d failure(s). UI-action integration; visual checks are separate.\n",failures);
     return failures?1:0;
