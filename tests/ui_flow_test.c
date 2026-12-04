@@ -42,6 +42,16 @@ static void check_midnight(void)
     action(A_QUESTION_BASE);action(A_ANALYSIS);
     CHECK(view==V_SUSPECTS && !initial_interview_complete(),"Midnight requires both opening questions");
     action(A_QUESTION_BASE+1);
+    action(A_NEW_LINK);action(A_EVIDENCE_BASE);
+    action(A_EVIDENCE_VIEW);
+    CHECK(evidence_text_mode && evidence_chosen && evidence_at((size_t)evidence)->record.id==601 && !game.link_count,
+          "switching to evidence text preserves the selected record and findings");
+    action(A_WIZARD_NEXT);
+    CHECK(evidence_text_mode && link_step==LINK_COMPARE,"text preference persists into comparison");
+    action(A_EVIDENCE_VIEW);
+    CHECK(!evidence_text_mode && link_step==LINK_COMPARE,"visual preference can be restored without changing wizard step");
+    action(A_EVIDENCE_VIEW);action(A_NEW_LINK);
+    CHECK(!evidence_text_mode && !evidence_chosen,"new finding resets to visual evidence mode");
     CHECK(midnight_save(501,601,TLE_SUPPORTS),"Midnight stores an initial incorrect theory");
     action(A_ASK);
     CHECK(!game.reveal_unlocked && intro_review_needed,"Midnight rejects incorrect opening interpretation");
@@ -131,6 +141,22 @@ int main(void)
     CHECK(!portrait_path(0,1) && !portrait_path(4,1) && !portrait_path(1,-1) && !portrait_path(1,4),
           "invalid portrait identifiers have no asset path");
     CHECK(!portrait_bitmap(4,1) && !portrait_bitmap(1,4),"invalid portrait identifiers cannot load assets");
+    int asset_paths_ok=1,asset_slots_ok=1,asset_seen[EVIDENCE_ASSET_COUNT]={0};
+    const int first_id[]={201,401,601},last_id[]={205,406,610};
+    for(int c=1;c<=3;c++)for(int id=first_id[c-1];id<=last_id[c-1];id++){
+        wchar_t expected[MAX_PATH];
+        swprintf(expected,MAX_PATH,L"assets/evidence/case%03d/e%d.bmp",c,id);
+        const wchar_t *path=evidence_asset_path(c,id);
+        int slot=evidence_asset_slot(c,id);
+        if(!path || wcscmp(path,expected)!=0)asset_paths_ok=0;
+        if(slot<0 || slot>=EVIDENCE_ASSET_COUNT || asset_seen[slot])asset_slots_ok=0;
+        else asset_seen[slot]=1;
+    }
+    CHECK(asset_paths_ok,"all twenty-one evidence props map to stable record IDs");
+    CHECK(asset_slots_ok,"evidence cache slots do not collide across cases");
+    CHECK(!evidence_asset_path(1,401) && !evidence_asset_path(2,601) && !evidence_asset_path(3,201) &&
+          !evidence_asset_path(0,201) && !evidence_asset_path(3,611),"unmapped or wrong-case evidence has no prop path");
+    CHECK(!evidence_asset_bitmap(2,601) && !evidence_asset_bitmap(3,611),"unknown evidence uses text fallback without loading another prop");
     const VictimProfile *v1=victim_profile(1),*v2=victim_profile(2),*v3=victim_profile(3);
     CHECK(v1 && v2 && v3 && wcscmp(v1->name,L"Dr. Elena Santos")==0 &&
           wcscmp(v2->name,L"Clara Mendoza")==0 && wcscmp(v3->name,L"Isla Santos")==0,

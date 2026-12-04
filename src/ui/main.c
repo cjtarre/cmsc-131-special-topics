@@ -49,6 +49,11 @@ static int high_contrast;
 #define PORTRAIT_SLOT_COUNT (PORTRAIT_CASE_COUNT * PORTRAIT_PERSON_COUNT)
 static HBITMAP portrait_cache[PORTRAIT_SLOT_COUNT];
 static int portrait_attempted[PORTRAIT_SLOT_COUNT];
+/* Evidence images are optional presentation assets, never evaluation inputs. */
+#define EVIDENCE_ASSET_COUNT 21
+static HBITMAP evidence_asset_cache[EVIDENCE_ASSET_COUNT];
+static int evidence_asset_attempted[EVIDENCE_ASSET_COUNT];
+static int evidence_text_mode;
 
 enum View { V_HOME,V_FOLDER_CLOSED,V_FOLDER_OPEN,V_MEMO,V_CASES,V_BRIEF,
  V_ARCHIVE,V_ANALYSIS,V_SUSPECTS,V_RESPONSE,V_ACCUSATION,V_REPORT,V_HELP,V_UNAVAILABLE,V_LINKS,V_ENDING,V_STORY };
@@ -80,7 +85,7 @@ enum Action {
  A_INVESTIGATE,A_ANALYSIS,A_SUSPECTS,A_RESPONSE,A_ACCUSATION,A_REPORT,A_HELP,A_HINT,
  A_UNAVAILABLE,A_OPEN_REPORT,A_WIZARD_NEXT,A_WIZARD_BACK,A_NEW_LINK,A_ANALYZE_RECORD,A_EDIT_LINK,A_SAVE_LINK,A_ASK,A_MANAGE,A_REMOVE,A_EXPORT,A_EPREV,A_ENEXT,
  A_CPREV,A_CNEXT,A_LPREV,A_LNEXT,A_RUP,A_RDOWN,A_SEARCH,A_NOTEBOOK,A_DISPLAY,A_TIMER,
- A_ENDING,A_RETRY,A_COMPARE_ACCOUNT,A_REVISE_SAVED,A_MEET_OTHERS,A_QPREV,A_QNEXT,
+ A_ENDING,A_RETRY,A_COMPARE_ACCOUNT,A_REVISE_SAVED,A_MEET_OTHERS,A_QPREV,A_QNEXT,A_EVIDENCE_VIEW,
  A_EVIDENCE_BASE=1000,A_CLAIM_BASE=2000,A_INTERPRET_BASE=3000,
  A_SUSPECT_BASE=4000,A_LINK_BASE=5000,A_CASE_BASE=6000,A_QUESTION_BASE=7000,A_TOPIC_BASE=8000,
  A_STORY_PERSON_BASE=9000,A_STORY_QUESTION_BASE=9100
@@ -458,6 +463,72 @@ static HBITMAP portrait_bitmap(int case_id,int32_t person_id){
  }
  return portrait_cache[slot];
 }
+/* Stable record IDs avoid wrong images when the evidence list is reordered. */
+static int evidence_asset_slot(int case_id,int32_t record_id){
+ if(case_id==1 && record_id>=201 && record_id<=205)return (int)(record_id-201);
+ if(case_id==2 && record_id>=401 && record_id<=406)return 5+(int)(record_id-401);
+ if(case_id==3 && record_id>=601 && record_id<=610)return 11+(int)(record_id-601);
+ return -1;
+}
+static const wchar_t *evidence_asset_path(int case_id,int32_t record_id){
+ static const wchar_t *const paths[EVIDENCE_ASSET_COUNT]={
+  L"assets/evidence/case001/e201.bmp",
+  L"assets/evidence/case001/e202.bmp",
+  L"assets/evidence/case001/e203.bmp",
+  L"assets/evidence/case001/e204.bmp",
+  L"assets/evidence/case001/e205.bmp",
+  L"assets/evidence/case002/e401.bmp",
+  L"assets/evidence/case002/e402.bmp",
+  L"assets/evidence/case002/e403.bmp",
+  L"assets/evidence/case002/e404.bmp",
+  L"assets/evidence/case002/e405.bmp",
+  L"assets/evidence/case002/e406.bmp",
+  L"assets/evidence/case003/e601.bmp",
+  L"assets/evidence/case003/e602.bmp",
+  L"assets/evidence/case003/e603.bmp",
+  L"assets/evidence/case003/e604.bmp",
+  L"assets/evidence/case003/e605.bmp",
+  L"assets/evidence/case003/e606.bmp",
+  L"assets/evidence/case003/e607.bmp",
+  L"assets/evidence/case003/e608.bmp",
+  L"assets/evidence/case003/e609.bmp",
+  L"assets/evidence/case003/e610.bmp"
+ };
+ int slot=evidence_asset_slot(case_id,record_id);
+ return slot>=0?paths[slot]:NULL;
+}
+static HBITMAP evidence_asset_bitmap(int case_id,int32_t record_id){
+ const wchar_t *path=evidence_asset_path(case_id,record_id);
+ if(!path)return NULL;
+ int slot=evidence_asset_slot(case_id,record_id);
+ if(!evidence_asset_attempted[slot]){
+  evidence_asset_attempted[slot]=1;
+  evidence_asset_cache[slot]=(HBITMAP)LoadImageW(NULL,path,IMAGE_BITMAP,0,0,LR_LOADFROMFILE|LR_CREATEDIBSECTION);
+  if(!evidence_asset_cache[slot]){
+   wchar_t relative[MAX_PATH];
+   swprintf(relative,MAX_PATH,L"../%ls",path);
+   evidence_asset_cache[slot]=(HBITMAP)LoadImageW(NULL,relative,IMAGE_BITMAP,0,0,LR_LOADFROMFILE|LR_CREATEDIBSECTION);
+  }
+ }
+ return evidence_asset_cache[slot];
+}
+/* Aspect-fit the landscape prop; never crop its timestamps or identifiers. */
+static int draw_evidence_asset(HBITMAP image,int x,int y,int w,int h){
+ BITMAP info={0};
+ if(!image || GetObjectW(image,(int)sizeof(info),&info)!=(int)sizeof(info) || info.bmWidth<=0 || info.bmHeight<=0)return 0;
+ int dw=w,dh=(int)((double)w*info.bmHeight/info.bmWidth);
+ if(dh>h){dh=h;dw=(int)((double)h*info.bmWidth/info.bmHeight);}
+ if(dw<=0 || dh<=0)return 0;
+ HDC source=CreateCompatibleDC(dc);
+ if(!source)return 0;
+ HGDIOBJ old=SelectObject(source,image);
+ if(!old || old==HGDI_ERROR){DeleteDC(source);return 0;}
+ int previous=SetStretchBltMode(dc,HALFTONE);
+ BOOL drawn=StretchBlt(dc,x+(w-dw)/2,y+(h-dh)/2,dw,dh,source,0,0,info.bmWidth,info.bmHeight,SRCCOPY);
+ if(previous)SetStretchBltMode(dc,previous);
+ SelectObject(source,old);DeleteDC(source);
+ return drawn!=0;
+}
 static void draw_character_portrait(int x,int y,int w,int h,int case_id,int32_t person_id){
  if(w>=110 && h>=100)shadow(x,y,w,h,0,3);
  rect(x,y,w,h,C_PANEL2,0);
@@ -823,7 +894,7 @@ static void wizard_steps(void){
 static void draw_analysis(void){
  const TleEvidenceCard *e=evidence_chosen?evidence_at((size_t)evidence):NULL;
  const wchar_t *headings[]={L"Examine a Record",L"Compare and Save a Finding",L"Finding Saved"};
- const wchar_t *hints[]={L"Select a record and read what it says.",
+ const wchar_t *hints[]={L"Select a record and examine the original evidence.",
   L"Choose a statement and decide how the record relates to it.",
   L"Your finding is filed. Continue with the investigation."};
  workspace(2,L"CASE FILE / EVIDENCE BOARD",headings[link_step],hints[link_step]);
@@ -836,14 +907,24 @@ static void draw_analysis(void){
   }
   page_controls(evidence_page,evidence_count(),4,330,695,A_EPREV,A_ENEXT);
   card(835,336,573,400,L"SELECTED RECORD");
-  if(e){title(860,410,516,wide(e->title),24);body(860,470,516,216,wide(e->text),19,C_WHITE);}
+  if(e){
+   HBITMAP image=!high_contrast?evidence_asset_bitmap(game.active_case->id,e->record.id):NULL;
+   int visual=image && !evidence_text_mode && draw_evidence_asset(image,860,395,522,333);
+   if(!visual){title(860,410,516,wide(e->title),24);body(860,470,516,246,wide(e->text),19,C_WHITE);}
+   if(image && (visual || evidence_text_mode))button(1214,344,166,36,evidence_text_mode?L"VIEW PROP":L"VIEW TEXT",A_EVIDENCE_VIEW,0);
+  }
   else body(860,418,516,160,L"Choose a record on the left. Look for a detail that can help check a suspect's account.",19,C_MUTED);
   button(305,803,260,52,L"BACK TO INTERVIEWS",A_SUSPECTS,0);
   if(wizard_can_advance())button(1079,803,330,52,L"COMPARE WITH A STATEMENT",A_WIZARD_NEXT,1);
   else toolbar_button(1079,805,330,L"COMPARE WITH A STATEMENT",A_WIZARD_NEXT,0);
  }else if(link_step==LINK_COMPARE){
   card(305,326,506,308,L"SELECTED RECORD");
-  if(e){body(329,389,458,31,wide(e->title),19,C_GOLD);body(329,427,458,197,wide(e->text),17,C_WHITE);}
+  if(e){
+   HBITMAP image=!high_contrast?evidence_asset_bitmap(game.active_case->id,e->record.id):NULL;
+   int visual=image && !evidence_text_mode && draw_evidence_asset(image,329,385,458,241);
+   if(!visual){body(329,389,458,31,wide(e->title),19,C_GOLD);body(329,427,458,197,wide(e->text),17,C_WHITE);}
+   if(image && (visual || evidence_text_mode))button(621,334,166,36,evidence_text_mode?L"VIEW PROP":L"VIEW TEXT",A_EVIDENCE_VIEW,0);
+  }
   card(835,326,573,308,L"CHOOSE A STATEMENT");
   for(size_t i=claim_page*4;i<claim_count() && i<claim_page*4+4;i++){
    const TleClaimCard *item=claim_at(i);
@@ -1307,6 +1388,7 @@ static int store_link(void){
  return 1;
 }
 static void wizard_reset(void){
+ evidence_text_mode=0;
  link_step=LINK_EVIDENCE;evidence_chosen=statement_chosen=interpretation_chosen=0;last_saved_valid=0;intro_review_needed=0;keyboard_focus=-1;
  evidence=claim=0;interpretation=TLE_CONTRADICTS;evidence_page=claim_page=0;
  notice("");
@@ -1486,6 +1568,9 @@ static void action(int a){
   link_step=LINK_EVIDENCE;evidence_chosen=evidence_at((size_t)evidence)!=NULL;
   statement_chosen=interpretation_chosen=0;change_view(V_ANALYSIS);break;
  case A_NEW_LINK:wizard_reset();change_view(V_ANALYSIS);break;
+ case A_EVIDENCE_VIEW:
+  if((view==V_ANALYSIS || view==V_ARCHIVE) && link_step!=LINK_SAVED && evidence_chosen && evidence_at((size_t)evidence) && !high_contrast)evidence_text_mode=!evidence_text_mode;
+  refresh();break;
  case A_WIZARD_NEXT:wizard_next();refresh();break;
  case A_WIZARD_BACK:
   if(link_step==LINK_COMPARE){link_step=LINK_EVIDENCE;keyboard_focus=-1;}
@@ -1688,6 +1773,7 @@ static LRESULT CALLBACK wndproc(HWND window,UINT msg,WPARAM wp,LPARAM lp){
  case WM_DESTROY:
   KillTimer(window,FOLDER_TIMER);KillTimer(window,STAMP_TIMER);
   for(int i=0;i<PORTRAIT_SLOT_COUNT;i++)if(portrait_cache[i])DeleteObject(portrait_cache[i]);
+  for(int i=0;i<EVIDENCE_ASSET_COUNT;i++)if(evidence_asset_cache[i])DeleteObject(evidence_asset_cache[i]);
   for(int a=0;a<2;a++)for(int b=0;b<2;b++)for(int i=0;i<101;i++)if(fonts[a][b][i])DeleteObject(fonts[a][b][i]);
   PostQuitMessage(0);return 0;
  }
