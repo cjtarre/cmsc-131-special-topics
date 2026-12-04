@@ -46,8 +46,8 @@ static void check_midnight(void)
     action(A_ASK);
     CHECK(!game.reveal_unlocked && intro_review_needed,"Midnight rejects incorrect opening interpretation");
     action(A_REVISE_SAVED);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);action(A_ASK);
-    CHECK(view==V_RESPONSE && game.reveal_unlocked && claim_discovered(503) && evidence_count()==7 && game.link_count==1,
-          "Midnight reveal unlocks seven records and Mira's later account");
+    CHECK(view==V_RESPONSE && game.reveal_unlocked && claim_discovered(503) && evidence_count()==10 && game.link_count==1,
+          "Midnight reveal unlocks ten records and Mira's later account");
     action(A_MEET_OTHERS);action(A_SUSPECT_BASE+1);
     action(A_QUESTION_BASE+3);action(A_QUESTION_BASE+4);action(A_QUESTION_BASE+5);
     CHECK(claim_discovered(502) && claim_discovered(505) && claim_discovered(506),"Midnight collects Enzo's three claims");
@@ -57,15 +57,21 @@ static void check_midnight(void)
     TleEvaluatedLink evaluated;
     CHECK(tle_game_evaluate_link(&game,last_saved_link,&evaluated)==TLE_ACTION_OK && evaluated.computed==TLE_INSUFFICIENT,
           "Midnight evaluator does not treat an earlier entry as proof of later absence");
+    CHECK(tle_game_evaluate_link(&game,(TleLink){502,608,TLE_INSUFFICIENT},&evaluated)==TLE_ACTION_OK && evaluated.computed==TLE_INSUFFICIENT,
+          "Midnight raw credential scan cannot establish personal entry");
+    CHECK(tle_game_evaluate_link(&game,(TleLink){503,609,TLE_INSUFFICIENT},&evaluated)==TLE_ACTION_OK && evaluated.computed==TLE_INSUFFICIENT,
+          "Midnight partial archive recording cannot establish full alibi");
+    CHECK(tle_game_evaluate_link(&game,(TleLink){504,610,TLE_INSUFFICIENT},&evaluated)==TLE_ACTION_OK && evaluated.computed==TLE_INSUFFICIENT,
+          "Midnight key receipt cannot establish full alibi");
     CHECK(midnight_save(502,607,TLE_CONTRADICTS),"Midnight later entry contradicts the denial");
     CHECK(tle_game_evaluate_link(&game,last_saved_link,&evaluated)==TLE_ACTION_OK && evaluated.interpretation_correct==1,
           "Midnight timed entry evaluates correctly");
-    CHECK(midnight_save(506,606,TLE_CONTRADICTS),"Midnight revision signature provides separate motive evidence");
+    CHECK(midnight_save(506,606,TLE_SUPPORTS),"Midnight revision signature supports approval, not guilt");
     CHECK(tle_game_evaluate_link(&game,last_saved_link,&evaluated)==TLE_ACTION_OK && evaluated.interpretation_correct==1,
           "Midnight revision identity evaluates correctly");
     CHECK(tle_game_evaluate_link(&game,(TleLink){505,606,TLE_INSUFFICIENT},&evaluated)==TLE_ACTION_OK && evaluated.computed==TLE_INSUFFICIENT,
           "Midnight a signature about another subject cannot establish credential identity");
-    CHECK(midnight_save(505,605,TLE_CONTRADICTS),"Midnight files the credential identity contradiction");
+    CHECK(midnight_save(505,605,TLE_SUPPORTS),"Midnight files the credential ownership confirmation");
     action(A_ASK);
     CHECK(view==V_RESPONSE && dialogue_person_id==2 && active_dialogue && strstr(active_dialogue->question,"V-017"),
           "Midnight credential follow-up routes to Enzo, not credential subject ID");
@@ -85,9 +91,14 @@ static void check_midnight(void)
     CHECK(view==V_ENDING && game.report.outcome==TLE_CORRECT_WEAK && !(completed_cases&4u) && !closed_subject(),"Midnight incomplete argument stays open");
     CHECK(tle_report_format(&game.report,report,sizeof(report))>0 && !strstr(report,content()->solution),"Midnight weak report withholds solution");
     action(A_RETRY);action(A_ACCUSATION);action(A_SUSPECT_BASE+1);action(A_LNEXT);
-    action(A_LINK_BASE+6);action(A_LINK_BASE+4);action(A_LINK_BASE+5);action(A_REPORT);
+    action(A_LINK_BASE+4);action(A_LINK_BASE+5);action(A_LINK_BASE+6);action(A_REPORT);
+    CHECK(view==V_ENDING && game.report.outcome==TLE_CORRECT_WEAK && !(completed_cases&4u) && !closed_subject(),
+          "Midnight credential ownership and two alibis alone cannot close the case");
+    CHECK(tle_report_format(&game.report,report,sizeof(report))>0 && !strstr(report,content()->solution),"Midnight ownership-only report withholds solution");
+    action(A_RETRY);action(A_ACCUSATION);action(A_SUSPECT_BASE+1);
+    action(A_LINK_BASE+2);action(A_LNEXT);action(A_LINK_BASE+5);action(A_LINK_BASE+6);action(A_REPORT);
     CHECK(view==V_ENDING && game.report.outcome==TLE_CORRECT_STRONG && (completed_cases&4u) && closed_subject() && closed_subject()->id==2,
-          "Midnight accepted credential and two alibis close the case");
+          "Midnight verified entry and two complete alibis close the case");
     CHECK(tle_report_format(&game.report,report,sizeof(report))>0 && strstr(report,content()->solution) && strstr(report,content()->epilogue),
           "Midnight successful report includes the resolution and epilogue");
     CHECK(tle_report_save(&game,"build/test-midnight-report.txt",error,sizeof(error)),"Midnight report exports to a text file");
