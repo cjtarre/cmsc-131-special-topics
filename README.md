@@ -28,11 +28,12 @@ The Last Entry combines guided storytelling with a structured investigation syst
 - Ask contextual questions to understand each suspect's account
 - Unlock additional records and interview opportunities through evidence-based follow-ups
 - Track interview progress and revisit available suspects
-- View character portraits for After Hours, with neutral silhouettes as a fallback
+- View suspect portraits and victim profiles for all three cases, with neutral silhouettes as a fallback
 
 ### Evidence Board and My Findings
 
-- Examine available evidence records and their details
+- Examine available evidence records as visual props or original text in both the Examine and Compare views
+- Switch between **View Text** and **View Prop**; missing assets and high-contrast mode retain the text view
 - Compare a record with a collected statement
 - Classify the relationship as **Supports**, **Contradicts**, or **Insufficient Evidence**
 - Save findings for later review without revealing the correct interpretation on the comparison screen
@@ -45,7 +46,7 @@ The Last Entry combines guided storytelling with a structured investigation syst
 - Follow the introductory investigation before accessing the expanded case file
 - Use the Investigation Journal to view current objectives, hints, and progress
 - Unlock investigation actions as the required steps are completed
-- Examine each suspect's later account before preparing the After Hours accusation
+- Examine later accounts and distinct expanded records before preparing an accusation
 - Return to earlier records and interviews to revise a theory
 
 ### Final Accusation and Case Report
@@ -76,10 +77,10 @@ The planned game contains three independent investigations that share the same e
 | Case | Title | Investigation Focus | Status |
 | --- | --- | --- | --- |
 | 001 | After Hours | Compare suspect accounts with records from a campus laboratory | Playable |
-| 002 | The Final Bow | Test an alibi against timed observations | In development |
-| 003 | The Midnight Exhibit | Connect a visitor identity across records | In development |
+| 002 | The Final Bow | Test an alibi against timed observations | Story preview; analysis in development |
+| 003 | The Midnight Exhibit | Distinguish credential ownership, verified entry, and complete alibis | Playable |
 
-After Hours serves as the introductory investigation and the reference implementation for the other cases. Later cases can supply their own suspects, statements, evidence, follow-ups, and accepted final arguments through the shared case interfaces.
+After Hours introduces the investigation mechanics. The Midnight Exhibit extends them with identity verification, incomplete records, and time-window reasoning. The Final Bow currently provides its briefing and scripted interview preview; its evidence analysis and resolution remain under development. All cases share the same evaluation engine and case interfaces.
 
 ### Optional Features
 
@@ -119,7 +120,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for feature requirements and integration 
 | **Application** | C (C11) | Manages case data, game state, navigation, validation, and reports |
 | **Evaluation Engine** | NASM, 32-bit x86 | Evaluates statement–evidence relationships and checks selected interpretations |
 | **Desktop Interface** | Win32 API | Handles windows, input events, timers, and native dialogs |
-| | GDI | Renders text, cards, controls, portraits, and animations |
+| | GDI | Renders text, cards, controls, portraits, evidence props, and animations |
 | **Build Tools** | 32-bit MinGW GCC | Compiles C and links the Windows application with the assembly object |
 | | GNU Make | Automates compilation, feature selection, and test execution |
 | **Testing** | C test harnesses | Validate game logic, shared interfaces, case content, and C/NASM parity |
@@ -206,8 +207,14 @@ last-entry-starter/
 │   ├── evidence.asm         # NASM evidence evaluation
 │   └── records.inc          # Shared record offsets and constants
 ├── assets/
-│   └── portraits/
-│       └── case001/         # After Hours BMP portraits
+│   ├── portraits/          # Suspect and victim BMP portraits
+│   │   ├── case001/
+│   │   ├── case002/
+│   │   └── case003/
+│   └── evidence/           # Evidence BMP props by case and record ID
+│       ├── case001/
+│       ├── case002/        # Provisional pending case analysis
+│       └── case003/
 ├── include/                 # Public C types and interfaces
 ├── src/
 │   ├── cases/               # Case definitions, catalog, and record validation
@@ -217,7 +224,8 @@ last-entry-starter/
 │   └── ui/                  # Native Windows graphical interface
 ├── tests/                   # Automated tests and host-only adapters
 ├── docs/
-│   └── INTERFACES.md        # Shared contracts and case-writing guide
+│   ├── INTERFACES.md        # Shared contracts and case-writing guide
+│   └── CASE_ANALYSIS_HANDOFF.md # Remaining case implementation guide
 ├── CONTRIBUTING.md          # Contribution and feature guidelines
 ├── Makefile                 # Build and test targets
 └── README.md
@@ -289,9 +297,9 @@ The application opens in a native Windows window. Run it from the project root s
 
 1. Select **Begin Investigation**, read the assignment, and open an available case from the archive.
 2. Read the case briefing and finish the initial interview to collect the first statement and its context.
-3. Open the **Evidence Board**. Examine a record, compare it with a collected statement, choose an interpretation, and save the finding.
+3. Open the **Evidence Board**. Examine a visual record or its text, compare it with a collected statement, choose an interpretation, and save the finding.
 4. Return to the relevant suspect for a follow-up. A valid initial finding can unlock additional records and interviews.
-5. Continue interviewing suspects and testing their accounts. Review or revise saved reasoning through **My Findings**. In After Hours, test all three later accounts using at least three distinct records from the expanded file.
+5. Continue interviewing suspects and testing their accounts. Review or revise saved reasoning through **My Findings**. In guided investigations, explore all three later accounts using at least three distinct records from the expanded file.
 6. Once available, open **Final Accusation**. Select a suspect and two or three findings that support the argument.
 7. Read the outcome. A successful argument closes the case; an unsuccessful attempt allows further investigation without revealing the solution. Open **Case Report** to review or save the assessment.
 
@@ -334,14 +342,14 @@ make check-ui
 make check-cases
 ```
 
-`make check-cases` deliberately returns a nonzero status while any production case remains incomplete. At the current After Hours milestone, the expected case statuses are `READY` for After Hours and `PENDING` for the two unfinished cases. Host-only tests do not establish production NASM correctness; use `make check` for that purpose.
+`make check-cases` deliberately returns a nonzero status while any production case remains incomplete. At the current milestone, the expected case statuses are `READY` for After Hours and The Midnight Exhibit, and `PENDING` for The Final Bow. Host-only tests do not establish production NASM correctness; use `make check` for that purpose.
 
 ### Manual Windows Verification
 
 Automated tests supplement rather than replace playtesting. Verify the following on the target Windows machine:
 
 - The complete menu, case selection, interview, comparison, and follow-up flow
-- Readability, portrait rendering, keyboard focus, resizing, and animation
+- Readability, button label fitting, portrait and evidence rendering, text/prop switching, keyboard focus, resizing, and animation
 - Finding edits and removal, locked controls, and progression requirements
 - Successful and unsuccessful outcomes, including spoiler-free failure feedback
 - Report scrolling, save cancellation, file overwrite, and invalid destinations
@@ -357,7 +365,7 @@ The current native save dialog uses ANSI paths within the Windows `MAX_PATH` lim
 | `nasm` or `make` not found | Add the tool's binary directory to `PATH` and reopen the terminal |
 | Undefined `_tle_evaluate_link_asm` or related symbols | Use the supplied Makefile, `win32` NASM objects, and matching 32-bit GCC |
 | Case unavailable or validation reports `PENDING` | Complete the relevant case content before enabling it |
-| Character portrait missing | Run from the project root and verify the BMP asset paths |
+| Character portrait or evidence prop missing | Run from the project root and verify the case-specific BMP asset paths |
 
 ---
 
@@ -382,7 +390,7 @@ The design aims to guide the player through the investigation without exposing t
 
 ## Development and Collaboration
 
-The repository separates shared game logic from case content and optional features so that contributors can work independently. The After Hours implementation provides the baseline for case development.
+The repository separates shared game logic from case content and optional features so that contributors can work independently. After Hours and The Midnight Exhibit provide complete reference implementations for case development. See [Case Analysis Handoff](docs/CASE_ANALYSIS_HANDOFF.md) for the remaining Case 002 work. Its draft evidence images must match the finalized C records before the case is activated.
 
 New case content must follow the shared record layouts, use stable identifiers, and define a valid evidence-unlocking reveal and accepted final argument. Optional modules should use the provided feature context rather than change the investigation state directly.
 
