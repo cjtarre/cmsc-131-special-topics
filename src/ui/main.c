@@ -252,7 +252,7 @@ static const wchar_t *first_interview_title(void){
  return title_text;
 }
 static const wchar_t *first_record_action(void){
- return game.active_case==&tle_after_hours?L"EXAMINE THE ENTRY LOG":L"EXAMINE THE FIRST RECORD";
+ return game.active_case==&tle_after_hours?L"EXAMINE ENTRY LOG":L"EXAMINE FIRST RECORD";
 }
 static int first_account_collected(void){
  const TleCaseContent *c=content();
@@ -415,13 +415,40 @@ static void add_hit(int x,int y,int w,int h,int action){
   hits[hit_count].bounds=(RECT){x,y,x+w,y+h};
   hits[hit_count].action=action;hit_count++;
 }
+/* Measure real GDI glyphs at the current display setting. Prefer a full
+   single line, then a two-line label, before reducing the nominal font size.
+   Compact controls need less horizontal padding than wide action buttons. */
+typedef struct {int size,height,padding,fits;UINT flags;} ButtonCaption;
+static ButtonCaption button_caption_layout(const wchar_t *s,int w,int h,int preferred,int bold){
+ int pad=w<=50?4:w<=120?8:12;
+ int width=w-2*pad,available=h-8;
+ for(int size=preferred;size>=10;size--){
+  HGDIOBJ old=SelectObject(dc,font(size,bold,0));
+  RECT single={0,0,width,0},wrapped={0,0,width,0};
+  DrawTextW(dc,s,-1,&single,DT_CALCRECT|DT_SINGLELINE|DT_NOPREFIX);
+  if(single.right<=width && single.bottom>0 && single.bottom<=available){
+   SelectObject(dc,old);
+   return (ButtonCaption){size,single.bottom,pad,1,DT_SINGLELINE};
+  }
+  DrawTextW(dc,s,-1,&wrapped,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
+  SelectObject(dc,old);
+  if(wrapped.right<=width && wrapped.bottom>0 && wrapped.bottom<=available &&
+     wrapped.bottom<=2*single.bottom)
+   return (ButtonCaption){size,wrapped.bottom,pad,1,DT_WORDBREAK};
+ }
+ /* Defensive fallback for unusually long future content, not normal labels. */
+ return (ButtonCaption){10,available,pad,0,DT_SINGLELINE|DT_END_ELLIPSIS|DT_VCENTER};
+}
+static void button_caption(int x,int y,int w,int h,const wchar_t *s,int size,int bold,COLORREF color){
+ ButtonCaption c=button_caption_layout(s,w,h,size,bold);
+ text(x+c.padding,y+(h-c.height)/2,w-2*c.padding,c.height,s,c.size,bold,color,DT_CENTER|c.flags);
+}
 static void button(int x,int y,int w,int h,const wchar_t*s,int action,int primary){
   COLORREF bg=primary?C_GOLD:C_PANEL2;
   if(primary)shadow(x,y,w,h,10,3);
   rect(x,y,w,h,bg,10);
   if(!primary)border(x,y,w,h,C_EDGE,10);
-  text(x+15,y,w-30,h,s,15,1,primary?C_BG:C_WHITE,
-    DT_VCENTER|DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS);
+  button_caption(x,y,w,h,s,15,1,primary?C_BG:C_WHITE);
   add_hit(x,y,w,h,action);
 }
 static void card(int x,int y,int w,int h,const wchar_t*s){
@@ -597,7 +624,7 @@ static void centered_body(int x,int y,int w,int h,const wchar_t *s,int size,int 
 static void toolbar_button(int x,int y,int w,const wchar_t *s,int action,int enabled){
  if(enabled){button(x,y,w,48,s,action,0);return;}
  rect(x,y,w,48,C_PANEL,8);border(x,y,w,48,C_EDGE,8);
- text(x+15,y,w-30,48,s,15,1,C_MUTED,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+ button_caption(x,y,w,48,s,15,1,C_MUTED);
 }
 static void select_row(int x,int y,int w,int h,const wchar_t*s,int active,int action){
   rect(x,y,w,h,active?C_PANEL2:C_PANEL,9);
@@ -674,7 +701,7 @@ static void workspace(int active,const wchar_t*eyebrow,const wchar_t*heading,con
   border(15,journal_y,234,journal_bottom-journal_y,C_EDGE,8);
   text(27,478,157,30,display_size>18?L"JOURNAL":L"INVESTIGATION JOURNAL",12,1,C_GOLD,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
   rect(190,478,47,30,C_PANEL2,6);border(190,478,47,30,C_EDGE,6);
-  text(190,478,47,30,L"HINT",11,1,C_WHITE,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+  button_caption(190,478,47,30,L"HINT",11,1,C_WHITE);
   add_hit(190,478,47,30,A_HINT);
   line(27,511,210,C_EDGE);
   if(act)text(27,content_y,210,act_h,act,12,1,C_GOLD,DT_LEFT|DT_TOP|DT_WORDBREAK);
@@ -701,7 +728,7 @@ static void draw_home(void){
   serif(85,339,560,115,L"ENTRY",99,C_WHITE);
   body(96,493,560,40,L"Some records should never have been found.",23,C_GOLD);
   body(96,544,540,40,L"Three cases. Nine suspects. One archive.",18,C_MUTED);
-  button(95,604,285,53,L"BEGIN INVESTIGATION",A_START,1);
+  button(95,604,285,53,L"START INVESTIGATION",A_START,1);
   button(95,673,285,53,L"HOW TO PLAY",A_HELP,0);
   text(95,825,600,27,L"CAMPUS RECORDS OFFICE  /  PRIVATE ARCHIVE",12,0,C_MUTED,DT_LEFT);
   card(787,119,572,652,L"ARCHIVE / CONFIDENTIAL");
@@ -770,7 +797,7 @@ static void draw_memo(void){
      L"A lie is a lead. It is not a verdict.",17,C_INK);
   text(345,711,730,29,L"— Campus Records Office",17,1,C_INK,DT_LEFT);
   button(646,786,220,49,L"BACK TO FOLDER",A_FOLDER_CLOSE,0);
-  button(888,786,260,49,L"OPEN CASE ARCHIVE",A_CASES,1);
+  button(888,786,260,49,L"OPEN ARCHIVE",A_CASES,1);
   footer();
 }
 
@@ -836,8 +863,8 @@ static void draw_brief(void){
   }
  }
  if(s)body(94,758,720,60,L"Story preview only. Evidence analysis and final accusations are not yet available.",15,C_MUTED);
- button(845,779,235,51,L"BACK TO CASE FILES",A_CASES,0);
- button(1104,779,244,51,s?L"PREVIEW INTERVIEWS":L"BEGIN INVESTIGATION",A_INVESTIGATE,1);footer();
+ button(845,779,235,51,L"BACK TO CASES",A_CASES,0);
+ button(1104,779,244,51,s?L"VIEW INTERVIEWS":L"START INVESTIGATION",A_INVESTIGATE,1);footer();
 }
 /* A read-only narrative screen uses the same cards, typography and portraits
    as the playable investigation, but never collects a claim or files a link. */
@@ -868,8 +895,8 @@ static void draw_story(void){
  line(514,568,811,C_EDGE);label(514,583,811,L"RESPONSE");
  body(514,615,811,95,answer?wide(answer->response):L"Select a question to read the recorded response.",18,answer?C_WHITE:C_MUTED);
  button(92,779,235,51,L"BACK TO BRIEFING",A_BRIEF,0);
- button(345,779,235,51,L"BACK TO CASE FILES",A_CASES,0);
- toolbar_button(1035,781,314,L"EVIDENCE ANALYSIS / LOCKED",A_ANALYSIS,0);
+ button(345,779,235,51,L"BACK TO CASES",A_CASES,0);
+ toolbar_button(1035,781,314,L"ANALYSIS LOCKED",A_ANALYSIS,0);
  footer();
 }
 static int wizard_ready(void){
@@ -915,8 +942,8 @@ static void draw_analysis(void){
   }
   else body(860,418,516,160,L"Choose a record on the left. Look for a detail that can help check a suspect's account.",19,C_MUTED);
   button(305,803,260,52,L"BACK TO INTERVIEWS",A_SUSPECTS,0);
-  if(wizard_can_advance())button(1079,803,330,52,L"COMPARE WITH A STATEMENT",A_WIZARD_NEXT,1);
-  else toolbar_button(1079,805,330,L"COMPARE WITH A STATEMENT",A_WIZARD_NEXT,0);
+  if(wizard_can_advance())button(1079,803,330,52,L"COMPARE STATEMENT",A_WIZARD_NEXT,1);
+  else toolbar_button(1079,805,330,L"COMPARE STATEMENT",A_WIZARD_NEXT,0);
  }else if(link_step==LINK_COMPARE){
   card(305,326,506,308,L"SELECTED RECORD");
   if(e){
@@ -948,13 +975,15 @@ static void draw_analysis(void){
    status(329,510,305,interp_names[last_saved_link.interpretation],C_GOLD);
   }
   const TleSuspect *speaker=saved_c?tle_case_suspect(game.active_case,claim_speaker(saved_c)):NULL;
-  wchar_t next[128];swprintf(next,128,L"ASK %ls A FOLLOW-UP",speaker?wide(speaker->name):L"THE SUSPECT");
+  wchar_t first[48],next[128];wcsncpy(first,speaker?wide(speaker->name):L"the suspect",47);first[47]=0;
+  if(speaker){wchar_t *space=wcschr(first,L' ');if(space)*space=0;}
+  swprintf(next,128,L"FOLLOW UP WITH %ls",first);
   for(wchar_t *ch=next;*ch;ch++)*ch=(wchar_t)towupper((wint_t)*ch);
   body(329,571,1056,78,intro_review_needed?L"Recheck the record and your interpretation before continuing.":intro_active()?L"Ask the suspect to explain the record. The response may lead to new information.":
        L"Discuss this record with the suspect, or keep investigating. Your finding is not a verdict.",19,C_WHITE);
   if(intro_review_needed)button(1050,803,359,52,L"RECHECK FINDING",A_REVISE_SAVED,1);
   else{
-   if(!intro_active())button(305,803,360,52,can_accuse()?L"REVIEW MY FINDINGS":L"KEEP INVESTIGATING",can_accuse()?A_MANAGE:A_NEW_LINK,0);
+   if(!intro_active())button(305,803,360,52,can_accuse()?L"REVIEW FINDINGS":L"KEEP INVESTIGATING",can_accuse()?A_MANAGE:A_NEW_LINK,0);
    button(1000,803,409,52,next,A_ASK,1);
   }
  }
@@ -991,11 +1020,11 @@ static void draw_legacy_suspects(void){
   body(729,653,640,70,L"A statement is what someone says happened. A record can help you check it. Examine the first record next.",17,C_WHITE);
  }else{
   const TleDialogue *d=p?tle_case_dialogue(game.active_case,p->id):NULL;
-  if(d)button(305,803,310,52,L"READ INTERVIEW NOTES",A_RESPONSE,0);
+  if(d)button(305,803,310,52,L"INTERVIEW NOTES",A_RESPONSE,0);
   if(!p)body(729,390,642,120,L"Select a suspect on the left to read their account. Then check that account against the records.",19,C_MUTED);
  }
- if(p)button(1030,803,379,52,intro_active()?first_record_action():L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,1);
- else toolbar_button(1030,803,379,L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,0);
+ if(p)button(1030,803,379,52,intro_active()?first_record_action():L"COMPARE RECORDS",A_COMPARE_ACCOUNT,1);
+ else toolbar_button(1030,803,379,L"COMPARE RECORDS",A_COMPARE_ACCOUNT,0);
 }
 static void draw_suspects(void){
  const TleCaseContent *c=content();const TleSuspect *p=person();
@@ -1015,7 +1044,7 @@ static void draw_suspects(void){
   int x=329+(int)i*110,active=suspect==(int)i;
   int enabled=!intro_active() || c->suspects[i].id==first_suspect_id();
   rect(x,677,102,48,active?C_PANEL2:C_PANEL,7);border(x,677,102,48,active?C_GOLD:C_EDGE,7);
-  text(x+10,677,82,48,name,14,active,active?C_GOLD:C_MUTED,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+  button_caption(x,677,102,48,name,14,active,active?C_GOLD:C_MUTED);
   if(enabled)add_hit(x,677,102,48,A_SUSPECT_BASE+(int)i);
  }
  if(intro_active())body(329,734,328,20,L"More interviews unlock after the first lead.",12,C_MUTED);
@@ -1051,12 +1080,12 @@ static void draw_suspects(void){
   if(next_question>=0)button(1050,803,359,52,answered?L"ASK NEXT QUESTION":L"ASK FIRST QUESTION",A_QUESTION_BASE+next_question,1);
   body(305,805,700,46,L"Complete the initial interview before comparing records.",15,C_MUTED);
  }else if(!intro_active() && next_question>=0){
-  if(has_account)button(305,803,345,52,L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,0);
+  if(has_account)button(305,803,345,52,L"COMPARE RECORDS",A_COMPARE_ACCOUNT,0);
   button(1050,803,359,52,answered?L"ASK NEXT QUESTION":L"ASK FIRST QUESTION",A_QUESTION_BASE+next_question,1);
  }else if(can_accuse()){
-  button(305,803,345,52,L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,0);
-  button(1010,803,399,52,L"REVIEW MY FINDINGS",A_MANAGE,1);
- }else if(has_account)button(1050,803,359,52,intro_active()?(link_step==LINK_SAVED?L"RETURN TO SAVED FINDING":first_record_action()):L"COMPARE WITH RECORDS",A_COMPARE_ACCOUNT,1);
+  button(305,803,345,52,L"COMPARE RECORDS",A_COMPARE_ACCOUNT,0);
+  button(1010,803,399,52,L"REVIEW FINDINGS",A_MANAGE,1);
+ }else if(has_account)button(1050,803,359,52,intro_active()?(link_step==LINK_SAVED?L"VIEW SAVED FINDING":first_record_action()):L"COMPARE RECORDS",A_COMPARE_ACCOUNT,1);
  else if(p)toolbar_button(1010,805,399,L"ASK A QUESTION FIRST",A_COMPARE_ACCOUNT,0);
  else body(1010,807,399,40,L"Choose a person to start.",17,C_MUTED);
 }
@@ -1080,19 +1109,19 @@ static void draw_response(void){
  line(726,454,659,C_EDGE);label(726,480,659,L"RESPONSE");
  body(726,513,659,218,wide(response),18,C_WHITE);
  if(is_reveal){
-  button(1010,793,399,49,L"MEET THE OTHER SUSPECTS",A_MEET_OTHERS,1);
+  button(1010,793,399,49,L"MEET OTHER SUSPECTS",A_MEET_OTHERS,1);
  }else if(next_unasked_question(speaker)>=0){
-  button(305,793,360,49,L"KEEP EXAMINING RECORDS",A_COMPARE_ACCOUNT,0);
-  button(1010,793,399,49,L"FINISH THIS INTERVIEW",A_SUSPECTS,1);
+  button(305,793,360,49,L"EXAMINE RECORDS",A_COMPARE_ACCOUNT,0);
+  button(1010,793,399,49,L"FINISH INTERVIEW",A_SUSPECTS,1);
  }else if(next_unheard_suspect()){
-  button(305,793,360,49,L"KEEP EXAMINING RECORDS",A_COMPARE_ACCOUNT,0);
-  button(1010,793,399,49,L"INTERVIEW ANOTHER SUSPECT",A_MEET_OTHERS,1);
+  button(305,793,360,49,L"EXAMINE RECORDS",A_COMPARE_ACCOUNT,0);
+  button(1010,793,399,49,L"NEXT INTERVIEW",A_MEET_OTHERS,1);
  }else if(can_accuse()){
-  button(305,793,360,49,L"KEEP EXAMINING RECORDS",A_COMPARE_ACCOUNT,0);
-  button(1010,793,399,49,L"REVIEW ALL FINDINGS",A_MANAGE,1);
+  button(305,793,360,49,L"EXAMINE RECORDS",A_COMPARE_ACCOUNT,0);
+  button(1010,793,399,49,L"REVIEW FINDINGS",A_MANAGE,1);
  }else{
   button(305,793,286,49,L"BACK TO INTERVIEWS",A_SUSPECTS,0);
-  button(1010,793,399,49,L"CONTINUE EXAMINING RECORDS",A_COMPARE_ACCOUNT,1);
+  button(1010,793,399,49,L"EXAMINE RECORDS",A_COMPARE_ACCOUNT,1);
  }
 }
 static void draw_link_rows(int x,int y,int width){
@@ -1119,7 +1148,7 @@ static void draw_links(void){
  page_controls(link_page,game.link_count,4,330,671,A_LPREV,A_LNEXT);
  if(can_accuse()){
   if(!board_notice[0])body(305,730,1104,40,L"Review your comparisons. When ready, choose the links that explain your conclusion.",15,C_MUTED);
-  button(305,781,360,52,L"KEEP EXAMINING RECORDS",A_NEW_LINK,0);
+  button(305,781,360,52,L"EXAMINE RECORDS",A_NEW_LINK,0);
   button(1050,781,359,52,L"PREPARE ACCUSATION",A_ACCUSATION,1);
  }else{
   if(!board_notice[0])body(305,730,1104,40,wide(accusation_readiness_hint()),15,C_MUTED);
@@ -1312,7 +1341,7 @@ static void draw_unavailable(void){
   title(298,382,834,L"This file remains closed.",33);
   body(300,477,819,135,
       L"This case is still being prepared. Return to the archive and choose an available investigation.",19,C_MUTED);
-  button(888,781,299,52,L"BACK TO CASE FILES",A_CASES,1);
+  button(888,781,299,52,L"BACK TO CASES",A_CASES,1);
   footer();
 }
 

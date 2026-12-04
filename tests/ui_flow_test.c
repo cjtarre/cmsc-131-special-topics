@@ -432,6 +432,28 @@ int main(void)
     }else{
         HGDIOBJ previous_bitmap=SelectObject(layout_dc,layout_bitmap);
         dc=layout_dc;view=V_LINKS;keyboard_focus=-1;
+        /* Exercise real GDI caption measurements at all supported display sizes. */
+        const struct {const wchar_t *label;int w,h,size;} captions[]={
+            {L"VIEW TEXT",166,36,15},{L"VIEW PROP",166,36,15},
+            {L"Notebook",106,34,15},{L"HINT",47,30,11},
+            {L"Up",40,42,15},{L"Dn",40,42,15},{L"Felix",102,48,14},
+            {L"OPEN CASE FILE",169,46,15},{L"START INVESTIGATION",244,51,15},
+            {L"COMPARE STATEMENT",330,48,15},{L"FOLLOW UP WITH ENZO",409,52,15},
+            {L"CONTINUE INVESTIGATION",294,52,15},{L"REMOVE SELECTED",202,48,15},
+            {L"SUBMIT ACCUSATION",246,48,15}
+        };
+        int prior_display=display_size,all_fit=1,compact_fit=1;
+        for(int size=14;size<=22;size++){
+            display_size=size;
+            for(size_t i=0;i<sizeof(captions)/sizeof(captions[0]);i++){
+                ButtonCaption c=button_caption_layout(captions[i].label,captions[i].w,captions[i].h,captions[i].size,1);
+                if(!c.fits || c.height>captions[i].h-8 || c.flags&DT_END_ELLIPSIS)all_fit=0;
+                if(captions[i].w<=120 && c.padding>=15)compact_fit=0;
+            }
+        }
+        display_size=prior_display;
+        CHECK(all_fit,"action captions fit at all supported display sizes without ellipses");
+        CHECK(compact_fit,"compact actions retain usable label width");
         CHECK(store_link(),"layout check has one saved link");
         selected[0]=0;draw();
         for(int i=0;i<hit_count;i++)if(hits[i].action==A_LINK_BASE)keyboard_focus=i;
