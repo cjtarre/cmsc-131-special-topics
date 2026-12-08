@@ -117,16 +117,16 @@ The complete data-shape example in tests/fixtures/sample_case.c is linked only i
 host tests. All three production cases now have complete content and report READY
 through make check-cases. Playtesting remains necessary to assess story clarity.
 
-## Independent feature boundary
+## Investigator tool boundary
 
-include/tle_features.h defines the only callback boundary for the four additions.
+include/tle_features.h defines the only callback boundary for the four investigator tools.
 The context contains a const TleGame pointer, parent HWND, session ID, monotonic
 start time and a display-apply callback. Do not retain the temporary context
 address. Copy needed fields into modeless window state. Keep module state local.
 
 Feature modules are compiled only when their FEATURE_* flag is 1. The registry
 provides a callable availability notice otherwise. GUI selection and core reveal,
-accusation, and report logic do not require any optional feature.
+accusation, and report logic work while the investigator tools are disabled during development.
 
 
 ## Case-writing checklist
@@ -190,7 +190,7 @@ record or cdecl entry point. Existing designated initializers can omit them.
   Later follow-ups discuss that record without grading the selected interpretation
   or unlocking more evidence. The core still evaluates reveals and accusations.
 - A guide may be NULL for future unguided cases. The current three guides remain
-  enabled; optional feature work does not need to edit them.
+  enabled; investigator tool work does not need to edit them.
 
 After Hours keeps the final argument C102/E202 Contradicts, C103/E203 Supports,
 and C104/E204 Supports. E202 is the verified laboratory terminal log. It places

@@ -83,9 +83,9 @@ The game contains three independent investigations that share the same evaluatio
 
 After Hours introduces the investigation mechanics. The Midnight Exhibit extends them with identity verification, incomplete records, and time-window reasoning. The Final Bow tests a claimed booth alibi against an early sighting, an automatic cue, and two complete alibis. All cases share the same evaluation engine and case interfaces.
 
-### Optional Features
+### Investigator Tools
 
-The following independent feature slots are reserved for additional contributions. They are disabled by default, and the available stubs do not implement the full features yet.
+The four investigator tools add search, personal notes, display settings, and elapsed-time tracking. Each tool has its own module and build flag, so members can develop them independently. Their current entry points are placeholders and their flags default to 0 until implementation and review.
 
 | Feature | Source File | Build Flag |
 | --- | --- | --- |
@@ -136,7 +136,7 @@ The Last Entry follows a modular desktop architecture. The Win32 interface handl
 flowchart TD
     P[Player] --> UI[Win32 / GDI Interface]
     UI --> G[C Game Core]
-    UI --> F[Optional Feature Modules]
+    UI --> F[Investigator Tool Modules]
     F -.->|Read-only game context| G
     G --> D[Case Catalog and Records]
     G --> S[Investigation State and Saved Findings]
@@ -219,7 +219,7 @@ last-entry-starter/
 ├── include/                 # Public C types and interfaces
 ├── src/
 │   ├── cases/               # Case definitions, catalog, and record validation
-│   ├── features/            # Independent optional feature modules
+│   ├── features/            # Investigator tool modules
 │   ├── game/                # Game state, investigation, and C reference logic
 │   ├── report/              # Case report formatting and export
 │   └── ui/                  # Native Windows graphical interface
@@ -391,7 +391,7 @@ The design aims to guide the player through the investigation without exposing t
 
 ## Development and Collaboration
 
-The repository separates shared game logic from case content and optional features so that contributors can work independently. After Hours and The Midnight Exhibit provide complete reference implementations for case development. See [Case Analysis Handoff](docs/CASE_ANALYSIS_HANDOFF.md) for the remaining Case 002 work. Its draft evidence images must match the finalized C records before the case is activated.
+The repository separates shared game logic, case content, and investigator tools so that contributors can work independently. All three cases have complete production content. See [CONTRIBUTING.md](CONTRIBUTING.md) for tool requirements and edit boundaries. Keep case text, evidence images, and structured records consistent when reviewing a case.
 
 New case content must follow the shared record layouts, use stable identifiers, and define a valid evidence-unlocking reveal and accepted final argument. Optional modules should use the provided feature context rather than change the investigation state directly.
 

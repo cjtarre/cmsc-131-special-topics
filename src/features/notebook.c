@@ -1,6 +1,6 @@
 #include "tle_features.h"
 
-/* FEATURE: Investigator's notebook
+/* INVESTIGATOR TOOL: Investigator's notebook
    Build: make FEATURE_NOTEBOOK=1
    Read: CONTRIBUTING.md -> Investigator's notebook.
 
@@ -33,8 +33,8 @@
 
 void tle_feature_notebook(const TleFeatureContext *context)
 {
-    /* TODO: implement the feature above and remove this placeholder notice. */
+    /* TODO: implement the tool above and remove this placeholder notice. */
     MessageBoxA(context->parent,
-                "This feature is available to claim. The baseline game is playable.",
+                "This investigator tool is available to claim. The baseline game is playable.",
                 "Investigator's notebook", MB_OK | MB_ICONINFORMATION);
 }

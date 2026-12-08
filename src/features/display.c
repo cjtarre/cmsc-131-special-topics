@@ -1,6 +1,6 @@
 #include "tle_features.h"
 
-/* FEATURE: Display settings
+/* INVESTIGATOR TOOL: Display settings
    Build: make FEATURE_DISPLAY=1
    Read: CONTRIBUTING.md -> Display settings.
 
@@ -33,8 +33,8 @@
 
 void tle_feature_display(const TleFeatureContext *context)
 {
-    /* TODO: implement the feature above and remove this placeholder notice. */
+    /* TODO: implement the tool above and remove this placeholder notice. */
     MessageBoxA(context->parent,
-                "This feature is available to claim. The baseline game is playable.",
+                "This investigator tool is available to claim. The baseline game is playable.",
                 "Display settings", MB_OK | MB_ICONINFORMATION);
 }

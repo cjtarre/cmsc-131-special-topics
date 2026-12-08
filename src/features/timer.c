@@ -1,6 +1,6 @@
 #include "tle_features.h"
 
-/* FEATURE: Investigation timer
+/* INVESTIGATOR TOOL: Investigation timer
    Build: make FEATURE_TIMER=1
    Read: CONTRIBUTING.md -> Investigation timer.
 
@@ -35,8 +35,8 @@
 
 void tle_feature_timer(const TleFeatureContext *context)
 {
-    /* TODO: implement the feature above and remove this placeholder notice. */
+    /* TODO: implement the tool above and remove this placeholder notice. */
     MessageBoxA(context->parent,
-                "This feature is available to claim. The baseline game is playable.",
+                "This investigator tool is available to claim. The baseline game is playable.",
                 "Investigation timer", MB_OK | MB_ICONINFORMATION);
 }

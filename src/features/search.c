@@ -1,6 +1,6 @@
 #include "tle_features.h"
 
-/* FEATURE: Search clues
+/* INVESTIGATOR TOOL: Search clues
    Build: make FEATURE_SEARCH=1
    Read: CONTRIBUTING.md -> Evidence search and filters.
 
@@ -34,8 +34,8 @@
 
 void tle_feature_search(const TleFeatureContext *context)
 {
-    /* TODO: implement the feature above and remove this placeholder notice. */
+    /* TODO: implement the tool above and remove this placeholder notice. */
     MessageBoxA(context->parent,
-                "This feature is available to claim. The baseline game is playable.",
+                "This investigator tool is available to claim. The baseline game is playable.",
                 "Evidence search and filters", MB_OK | MB_ICONINFORMATION);
 }

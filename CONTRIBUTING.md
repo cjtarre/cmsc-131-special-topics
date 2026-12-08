@@ -4,7 +4,7 @@
 
 All three cases now have production records, interviews, accepted arguments and
 case-specific endings. Further contributions can focus on playtests, clearer
-clues and the independent features below. Record full names, GitHub usernames
+clues and the investigator tools below. Record full names, GitHub usernames
 and task claims in the shared Google Doc. This file does not assign ownership.
 
 For case edits, keep the written timeline, evidence images and structured records
@@ -19,11 +19,11 @@ accusations and the complete ending. All three cases should report READY.
 Playtest with someone who has not read the solution before treating the writing
 and layout as final. Open a focused PR with the changed case and test results.
 
-The four features below are lower-priority extras after the three cases work.
-Their slots remain independently claimable. Current claims belong in the shared
-Doc so the repository does not duplicate a live ownership tracker.
+The four investigator tools have separate modules and existing sidebar entry
+points. Each member can claim one in the shared Doc. Build flags let the game
+remain playable while a tool is under development or review.
 
-## Choose a feature
+## Choose an investigator tool
 
 | Feature | File | Branch | Build flag |
 |---|---|---|---|
@@ -52,7 +52,7 @@ it with Christie first. Explain the needed integration in the pull request;
 Christie coordinates shared-file changes. Keep unrelated formatting and cleanup
 out of the feature branch. These are contribution rules, not Git access locks.
 
-## Feature workflow
+## Investigator tool workflow
 
 Start from the reviewed baseline on main. With a clean working tree:
 
@@ -72,7 +72,7 @@ Keep unrelated source changes out of your pull request.
 All feature flags default to 0. Disabled modules are excluded from the GUI build,
 and the registry supplies a fallback notice. Make rebuilds the GUI each invocation
 so changed flags take effect. Required investigation logic belongs in the core.
-Feature work can start with After Hours before the other case stories are ready.
+Tool development can use any of the three playable cases.
 
 ## Shared boundaries
 
@@ -83,7 +83,7 @@ address after your function returns. Copy fields needed by a modeless window.
 
 Use active-case arrays, IDs, and reveal state rather than hard-coded story names
 or clue numbers. Handle missing active content safely. Never alter case records,
-reveal state, stored links, or the verdict from an optional feature. Coordinate
+reveal state, stored links, or the verdict from an investigator tool. Coordinate
 changes to shared headers and core files before making them.
 
 ## Evidence search and filters

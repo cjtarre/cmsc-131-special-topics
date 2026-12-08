@@ -3,7 +3,7 @@
 #if !TLE_FEATURE_SEARCH || !TLE_FEATURE_NOTEBOOK || !TLE_FEATURE_DISPLAY || !TLE_FEATURE_TIMER
 static void available(const TleFeatureContext *context,const char *name)
 {
-    MessageBoxA(context->parent,"This optional feature is available to claim. Continue the investigation using the baseline controls.",name,MB_OK|MB_ICONINFORMATION);
+    MessageBoxA(context->parent,"This investigator tool is available to claim. Continue the investigation using the baseline controls.",name,MB_OK|MB_ICONINFORMATION);
 }
 #endif
 

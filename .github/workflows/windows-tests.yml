@@ -21,9 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - mode: baseline
+          - mode: core game
             features: 0
-          - mode: optional features enabled
+          - mode: investigator tools enabled
             features: 1
     defaults:
       run:

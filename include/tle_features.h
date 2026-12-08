@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include "game.h"
 
-/* Shared entry-point data for optional tools. Read this alongside CONTRIBUTING.md.
+/* Shared entry-point data for investigator tools. Read this alongside CONTRIBUTING.md.
    This context is temporary: do not retain its address after a feature returns.
    A modeless window must copy the fields it needs and handle case/session changes.
    Feature code owns its own notes, filters, settings draft, and timer state. */
