@@ -2,31 +2,22 @@
 
 ## Current division
 
-Christie coordinates the shared core and completes After Hours. Two pairs can
-claim The Final Bow and The Midnight Exhibit in the shared Google Doc. Add full
-names and GitHub usernames there; ownership is not assigned automatically here.
+All three cases now have production records, interviews, accepted arguments and
+case-specific endings. Further contributions can focus on playtests, clearer
+clues and the independent features below. Record full names, GitHub usernames
+and task claims in the shared Google Doc. This file does not assign ownership.
 
-| Work | Suggested branch | Main file |
-|---|---|---|
-| Case 2, The Final Bow | `feat/case-final-bow` | `src/cases/final_bow.c` |
-| Case 3, The Midnight Exhibit | `feat/case-midnight-exhibit` | `src/cases/midnight_exhibit.c` |
+For case edits, keep the written timeline, evidence images and structured records
+consistent. Use After Hours as the introductory example and docs/INTERFACES.md
+as the interface contract. Do not alter shared checker rules just to fit a clue.
+An optional guide supports a single-lead introduction and a one-link reveal;
+a two-link reveal can use the existing unguided flow.
 
-Write the solution and timeline first. Each case needs three suspects, one
-required evidence-unlocking reveal, short replies for all three suspects, typed
-claims/evidence, and a fair final argument of two or three links. Use After Hours
-as the production example and docs/INTERFACES.md as the contract. Keep the case's
-content pointer NULL until all arrays are ready; then point it to the content.
-
-For the later cases, leave guide NULL to open the full initial investigation.
-The optional guide is for the single-lead introduction and supports a one-link
-reveal. A two-link reveal works without that guide. Keep supplied statements and
-numeric fields consistent. Do not alter shared checker rules just to fit a clue;
-coordinate an interface change with Christie if needed.
-
-Run `make check-cases` and test each intended reveal, alibi, wrong interpretation,
-and final argument. It will still report the other unfinished case as pending.
-Playtest your own case with a person who has not read the solution. Open a focused
-PR with the case data, checks, and remaining issues. No separate UI is required.
+Run `make check-cases`, `make check-stories`, and the Windows `make check` and
+`make check-ui`. Test wrong interpretations, incomplete alibis, unsuccessful
+accusations and the complete ending. All three cases should report READY.
+Playtest with someone who has not read the solution before treating the writing
+and layout as final. Open a focused PR with the changed case and test results.
 
 The four features below are lower-priority extras after the three cases work.
 Their slots remain independently claimable. Current claims belong in the shared
@@ -40,6 +31,26 @@ Doc so the repository does not duplicate a live ownership tracker.
 | Notebook | `src/features/notebook.c` | `feat/investigator-notebook` | `FEATURE_NOTEBOOK=1` |
 | Display settings | `src/features/display.c` | `feat/display-settings` | `FEATURE_DISPLAY=1` |
 | Timer | `src/features/timer.c` | `feat/investigation-timer` | `FEATURE_TIMER=1` |
+
+## Files to edit for your task
+
+Edit **only the feature file you claimed** in the table above. Read any other
+file to understand the project, but keep your changes within that assigned file.
+
+Leave these shared files and folders unchanged:
+
+- `src/ui/main.c` and `src/features/registry.c`
+- `include/` and `Makefile`
+- `src/cases/`, `src/game/`, `src/report/`, and `asm/`
+- Existing tests, assets, and another member's feature file
+
+The sidebar connection and feature build flag already exist. You do not need to
+edit the main window or build system to replace your feature's placeholder.
+
+If the task needs a new helper/test file or a shared interface change, discuss
+it with Christie first. Explain the needed integration in the pull request;
+Christie coordinates shared-file changes. Keep unrelated formatting and cleanup
+out of the feature branch. These are contribution rules, not Git access locks.
 
 ## Feature workflow
 

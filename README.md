@@ -54,7 +54,8 @@ The Last Entry combines guided storytelling with a structured investigation syst
 - Select a suspect and submit two or three distinct findings as supporting arguments
 - Evaluate the selected interpretations through the NASM routines
 - Determine whether the selected suspect and supporting argument satisfy the case requirements
-- Display a Case Closed ending and epilogue for a successful resolution
+- After a strong accusation in any case, review three short findings and a case-specific final suspect response before the Case Closed dossier. Back and optional report viewing preserve the current step.
+- Save Report is an optional export. Return to Archive completes the ending. The accepted report includes the final interview.
 - Provide neutral feedback for unsuccessful accusations without exposing the answer key
 - Retain saved findings so the investigation can continue after an unsuccessful attempt
 - Review the case assessment and export it as a `.txt` file through a native Windows save dialog
@@ -72,15 +73,15 @@ The Last Entry combines guided storytelling with a structured investigation syst
 
 ## Case Library
 
-The planned game contains three independent investigations that share the same evaluation engine and interface.
+The game contains three independent investigations that share the same evaluation engine and interface.
 
 | Case | Title | Investigation Focus | Status |
 | --- | --- | --- | --- |
 | 001 | After Hours | Compare suspect accounts with records from a campus laboratory | Playable |
-| 002 | The Final Bow | Test an alibi against timed observations | Story preview; analysis in development |
+| 002 | The Final Bow | Test an alibi against timed observations | Playable |
 | 003 | The Midnight Exhibit | Distinguish credential ownership, verified entry, and complete alibis | Playable |
 
-After Hours introduces the investigation mechanics. The Midnight Exhibit extends them with identity verification, incomplete records, and time-window reasoning. The Final Bow currently provides its briefing and scripted interview preview; its evidence analysis and resolution remain under development. All cases share the same evaluation engine and case interfaces.
+After Hours introduces the investigation mechanics. The Midnight Exhibit extends them with identity verification, incomplete records, and time-window reasoning. The Final Bow tests a claimed booth alibi against an early sighting, an automatic cue, and two complete alibis. All cases share the same evaluation engine and case interfaces.
 
 ### Optional Features
 
@@ -213,7 +214,7 @@ last-entry-starter/
 │   │   └── case003/
 │   └── evidence/           # Evidence BMP props by case and record ID
 │       ├── case001/
-│       ├── case002/        # Provisional pending case analysis
+│       ├── case002/        # Stage records, cue configuration and voucher
 │       └── case003/
 ├── include/                 # Public C types and interfaces
 ├── src/
@@ -342,7 +343,7 @@ make check-ui
 make check-cases
 ```
 
-`make check-cases` deliberately returns a nonzero status while any production case remains incomplete. At the current milestone, the expected case statuses are `READY` for After Hours and The Midnight Exhibit, and `PENDING` for The Final Bow. Host-only tests do not establish production NASM correctness; use `make check` for that purpose.
+`make check-cases` returns a nonzero status if any production case is incomplete or invalid. All three production cases now report `READY`. Host-only tests do not establish production NASM correctness; `make check` runs both the assembly contract tests and all three case flows against production NASM on Windows. `make check-stories` runs the same case-flow checks with the C test adapter.
 
 ### Manual Windows Verification
 
@@ -407,9 +408,9 @@ Feature work is maintained in focused branches. Changes to shared C headers, ass
 
 ## Contributors
 
-- **Francis Nikolai Arceo**
+- **Francis Nikolai Arceo** - [@ItsNikolai](https://github.com/ItsNikolai)
 - **Nicole Ashley Dy** — [@dynasaurr](https://github.com/dynasaurr)
-- **Dan Guevarra**
+- **Dan Guevarra** - [@d4landan](https://github.com/d4landan)
 - **Gabrielle Sumergido** — [@freshlybakedsnep](https://github.com/freshlybakedsnep)
 - **Ma. Christie Jude L. Tarre** — [@cjtarre](https://github.com/cjtarre)
 
@@ -420,3 +421,26 @@ Feature work is maintained in focused branches. Changes to shared C headers, ass
 **University of the Philippines Visayas**
 
 **1st Semester, AY 2026–2027**
+
+### Developer solution guide (spoilers)
+
+All three endings require the correct suspect and these three distinct findings.
+The opening contradiction unlocks more records but is not the final argument.
+
+| Case | Suspect | Required findings |
+|---|---|---|
+| After Hours | Sam Cruz | 102 + E202 Contradicts; 103 + E203 Supports; 104 + E204 Supports |
+| The Final Bow | Felix Ramos | 305 + E405 Contradicts; 303 + E403 Supports; 304 + E404 Supports |
+| The Midnight Exhibit | Enzo Mercado | 502 + E607 Contradicts; 503 + E603 Supports; 504 + E604 Supports |
+
+For The Final Bow, ask Felix about cue 41 after the opening reveal to collect
+claim 305. The automatic cue disproves the manual-trigger claim; it does not
+place a person at the booth. The two complete alibis and restricted-access premise
+are needed for the final deduction. A voucher signature alone cannot close it.
+For The Midnight Exhibit, credential ownership alone cannot replace the verified
+gate review. Both other suspects need complete recordings, not partial snapshots.
+
+The closing responses are post-solution scenes, not evidence needed to obtain a
+strong verdict. Wrong or incomplete accusations withhold those scenes and keep
+the investigation open. Completion markers last for the current application
+session; closing the app does not save campaign progress.

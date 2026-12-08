@@ -79,13 +79,14 @@ static size_t story_person;
 static int story_question=-1;
 static unsigned completed_cases;
 static int stamp_progress=100;
+static size_t ending_step;
 static char board_notice[240];
 enum Action {
  A_NONE=0,A_START,A_MENU,A_FOLDER_OPEN,A_FOLDER_CLOSE,A_READ_MEMO,A_CASES,A_BRIEF,
  A_INVESTIGATE,A_ANALYSIS,A_SUSPECTS,A_RESPONSE,A_ACCUSATION,A_REPORT,A_HELP,A_HINT,
  A_UNAVAILABLE,A_OPEN_REPORT,A_WIZARD_NEXT,A_WIZARD_BACK,A_NEW_LINK,A_ANALYZE_RECORD,A_EDIT_LINK,A_SAVE_LINK,A_ASK,A_MANAGE,A_REMOVE,A_EXPORT,A_EPREV,A_ENEXT,
  A_CPREV,A_CNEXT,A_LPREV,A_LNEXT,A_RUP,A_RDOWN,A_SEARCH,A_NOTEBOOK,A_DISPLAY,A_TIMER,
- A_ENDING,A_RETRY,A_COMPARE_ACCOUNT,A_REVISE_SAVED,A_MEET_OTHERS,A_QPREV,A_QNEXT,A_EVIDENCE_VIEW,
+ A_ENDING,A_RETRY,A_COMPARE_ACCOUNT,A_REVISE_SAVED,A_MEET_OTHERS,A_QPREV,A_QNEXT,A_EVIDENCE_VIEW,A_ENDING_NEXT,A_ENDING_BACK,A_ENDING_REPLAY,
  A_EVIDENCE_BASE=1000,A_CLAIM_BASE=2000,A_INTERPRET_BASE=3000,
  A_SUSPECT_BASE=4000,A_LINK_BASE=5000,A_CASE_BASE=6000,A_QUESTION_BASE=7000,A_TOPIC_BASE=8000,
  A_STORY_PERSON_BASE=9000,A_STORY_QUESTION_BASE=9100
@@ -1234,6 +1235,21 @@ static const TleSuspect *closed_subject(void){
  if(!game.report_ready || r->outcome!=TLE_CORRECT_STRONG)return NULL;
  return tle_case_suspect(r->case_info,r->accused_id);
 }
+/* Read ending data from the accepted snapshot, never an unfinished theory. */
+static const TleCaseEnding *accepted_ending(void){
+ if(!closed_subject())return NULL;
+ return game.report.case_info->content->ending;
+}
+static int ending_is_closed(void){
+ const TleCaseEnding *e=accepted_ending();
+ return closed_subject() && (!e || ending_step>e->beat_count);
+}
+static void settle_stamp(void){
+ KillTimer(hwnd,STAMP_TIMER);stamp_progress=100;
+ if(ending_is_closed() && !high_contrast){
+  stamp_progress=0;if(!SetTimer(hwnd,STAMP_TIMER,16,NULL))stamp_progress=100;
+ }
+}
 static size_t resolved_count(void){
  size_t n=0;for(size_t i=0;i<tle_case_count() && i<3;i++)if(completed_cases&(1u<<i))n++;
  return n;
@@ -1267,6 +1283,7 @@ static void draw_stamp(void){
  text(x-216,cy+14,432,24,L"CAMPUS RECORDS OFFICE",12,1,C_GOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
  if(saved)RestoreDC(dc,saved);
 }
+static void ending_body(int x,int y,int w,int h,const wchar_t *s,int size,COLORREF color);
 static void draw_closed_ending(void){
  const TleSuspect *p=closed_subject();const TleCaseContent *c=content();
  size_t count=resolved_count(),total=tle_case_count();if(total>3)total=3;
@@ -1280,10 +1297,10 @@ static void draw_closed_ending(void){
  body(390,563,290,60,L"Responsible for the incident",17,C_GOLD);
  rect(693,461,1,164,C_EDGE,0);
  label(717,465,477,L"CASE RESOLUTION");
- const wchar_t *story=game.active_case==&tle_after_hours?
-  L"Alex's lie hid an unauthorized visit. Jamie's account held up. Their verified alibis cleared them. Sam's account did not fit the records.\n\nThe file is closed and forwarded to the authorities.":
+ const TleCaseEnding *ending=accepted_ending();
+ const wchar_t *story=ending?wide(ending->resolution):
   c && c->epilogue?wide(c->epilogue):L"Your findings have been accepted. The case file is closed and returned to the archive.";
- body(717,493,477,145,story,16,C_WHITE);
+ ending_body(717,493,477,145,story,16,C_WHITE);
  wchar_t progress[96];swprintf(progress,96,L"%zu OF %zu CASES RESOLVED",count,total);
  text(218,671,1004,24,progress,14,1,C_GOLD,DT_CENTER|DT_SINGLELINE);
  for(size_t i=0;i<total;i++){
@@ -1295,13 +1312,58 @@ static void draw_closed_ending(void){
  }
  text(218,748,1004,25,count==total?L"Every file has found its answer.":L"One truth uncovered. The archive awaits.",15,0,C_MUTED,DT_CENTER|DT_SINGLELINE);
  button(218,781,267,52,L"VIEW CASE REPORT",A_OPEN_REPORT,0);
+ if(ending)button(509,781,373,52,L"REVIEW THE RECONSTRUCTION",A_ENDING_REPLAY,0);
  button(906,781,316,52,L"RETURN TO ARCHIVE",A_CASES,1);
+}
+/* Keep the short ending scenes inside their panels at every display setting. */
+static int ending_text_size(const wchar_t *s,int width,int height,int preferred){
+ for(int size=preferred;size>=14;size--){
+  RECT measured={0,0,width,0};HGDIOBJ old=SelectObject(dc,font(size,0,0));
+  DrawTextW(dc,s,-1,&measured,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX|DT_CALCRECT);
+  SelectObject(dc,old);
+  if(measured.bottom<=height)return size;
+ }
+ return 14;
+}
+static void ending_body(int x,int y,int w,int h,const wchar_t *s,int size,COLORREF color){
+ body(x,y,w,h,s,ending_text_size(s,w,h,size),color);
+}
+static void draw_reconstruction(const TleCaseEnding *e){
+ wchar_t progress[80];
+ swprintf(progress,80,L"FINDINGS ACCEPTED / %zu OF %zu",ending_step+1,e->beat_count+1);
+ label(218,189,1004,progress);
+ if(ending_step<e->beat_count){
+  const TleEndingBeat *beat=&e->beats[ending_step];
+  title(215,238,1010,wide(beat->title),35);
+  card(218,328,1004,385,L"RECONSTRUCTING THE NIGHT");
+  status(247,406,300,wide(beat->time),C_GOLD);
+  ending_body(247,467,939,174,wide(beat->text),21,C_WHITE);
+  body(247,655,939,40,wide(beat->sources),14,C_MINT);
+ }else{
+  const TleSuspect *p=closed_subject();
+  title(215,238,1010,L"One last question.",40);
+  card(218,328,1004,385,L"FINAL INTERVIEW / AFTER THE DEDUCTION");
+  draw_portrait(243,404,150,191,p);
+  body(243,614,160,70,p?wide(p->name):L"",20,C_GOLD);
+  label(428,400,754,L"YOUR QUESTION");
+  ending_body(428,431,754,88,wide(e->question),18,C_WHITE);
+  label(428,536,754,L"RECORDED RESPONSE");
+  ending_body(428,567,754,128,wide(e->response),19,C_WHITE);
+ }
+ if(ending_step)button(218,769,180,52,L"BACK",A_ENDING_BACK,0);
+ button(423,769,267,52,L"VIEW CASE REPORT",A_OPEN_REPORT,0);
+ button(906,769,316,52,ending_step==e->beat_count?L"CLOSE THE CASE FILE":
+  ending_step+1==e->beat_count?L"HEAR THE FINAL RESPONSE":L"CONTINUE",A_ENDING_NEXT,1);
 }
 static void draw_ending(void){
  const TleReportSnapshot *r=&game.report;
  rect(0,0,W,H,C_BG,0);header(case_heading());
  label(92,126,1160,L"CAMPUS RECORDS OFFICE / INVESTIGATION OUTCOME");
- if(r->outcome==TLE_CORRECT_STRONG && game.report_ready){draw_closed_ending();footer();return;}
+ if(r->outcome==TLE_CORRECT_STRONG && game.report_ready){
+  const TleCaseEnding *e=accepted_ending();
+  if(e && !ending_is_closed())draw_reconstruction(e);else draw_closed_ending();
+  footer();return;
+ }
  /* Identical public presentation for both unsuccessful outcomes. */
  title(90,169,1200,outcome_heading(r->outcome),43);
  body(94,236,1240,44,L"The office cannot close the file on this argument.",18,C_MUTED);
@@ -1495,7 +1557,7 @@ static void action(int a){
   if(readiness!=TLE_CASE_READY && !(readiness==TLE_CASE_PENDING && c->story)){change_view(V_UNAVAILABLE);return;}
   if(!tle_game_select_case(&game,i))return;
   wizard_reset();suspect=0;last_saved_valid=0;answered_questions=0;active_question=-1;interview_page=0;
-  story_person=0;story_question=-1;
+  story_person=0;story_question=-1;ending_step=0;
   evidence_page=claim_page=link_page=0;report_scroll=0;
   for(size_t j=0;j<TLE_MAX_LINKS;j++)selected[j]=0;
   dialogue_person_id=0;active_dialogue=NULL;dialogue_is_reveal=0;notice("");
@@ -1625,6 +1687,20 @@ static void action(int a){
  case A_EXPORT:if(game.report_ready)save_report();break;
  case A_OPEN_REPORT:change_view(V_REPORT);break;
  case A_ENDING:change_view(V_ENDING);break;
+ case A_ENDING_NEXT:{
+  const TleCaseEnding *e=accepted_ending();
+  if(view==V_ENDING && e && ending_step<=e->beat_count){
+   ending_step++;if(ending_is_closed())settle_stamp();refresh();
+  }break;
+ }
+ case A_ENDING_BACK:
+  if(view==V_ENDING && accepted_ending() && ending_step){
+   ending_step--;KillTimer(hwnd,STAMP_TIMER);stamp_progress=100;refresh();
+  }break;
+ case A_ENDING_REPLAY:
+  if(view==V_ENDING && accepted_ending()){
+   ending_step=0;KillTimer(hwnd,STAMP_TIMER);stamp_progress=100;refresh();
+  }break;
  case A_RETRY:wizard_reset();notice("Review your findings or test another statement before submitting again.");change_view(V_ANALYSIS);break;
  case A_RESPONSE:
   if(!person())break;
@@ -1662,13 +1738,8 @@ static void action(int a){
   }
   if(game.report.outcome==TLE_CORRECT_STRONG)
    for(size_t i=0;i<tle_case_count() && i<3;i++)if(tle_case_at(i)==game.active_case)completed_cases|=1u<<i;
-  report_scroll=0;notice("");change_view(V_ENDING);
-  stamp_progress=100;
-  if(game.report.outcome==TLE_CORRECT_STRONG && !high_contrast){
-   stamp_progress=0;
-   if(!SetTimer(hwnd,STAMP_TIMER,16,NULL))stamp_progress=100;
-   refresh();
-  }
+  report_scroll=0;ending_step=0;notice("");change_view(V_ENDING);
+  settle_stamp();refresh();
   break;
  }
  case A_QPREV:if(interview_page)interview_page--;refresh();break;
@@ -1766,7 +1837,12 @@ static void escape_back(void){
  case V_UNAVAILABLE:case V_BRIEF:change_view(V_CASES);break;
  case V_STORY:change_view(V_BRIEF);break;
  case V_REPORT:change_view(V_ENDING);break;
- case V_ENDING:change_view(game.report.outcome==TLE_CORRECT_STRONG?V_CASES:V_ANALYSIS);break;
+ case V_ENDING:
+  if(accepted_ending() && !ending_is_closed()){
+   if(ending_step)action(A_ENDING_BACK);
+   else change_view(V_REPORT);
+  }else change_view(closed_subject()?V_CASES:V_ANALYSIS);
+  break;
  case V_RESPONSE:change_view(V_SUSPECTS);break;
  default:change_view(V_BRIEF);break;
  }

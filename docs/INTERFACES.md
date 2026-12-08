@@ -1,7 +1,9 @@
 # Shared interfaces
 
-These contracts are a proposed starting point for parallel work. Agree on changes
-with the affected contributors and change the matching C, NASM, docs and tests.
+These contracts describe the current C/NASM integration. Feature contributors
+should read this file for context and follow the edit scope in CONTRIBUTING.md.
+Coordinate shared-interface changes with Christie and update the affected code,
+documentation and tests together.
 
 ## Record memory layout
 
@@ -20,8 +22,9 @@ belongs in the case/UI layer and is associated with the numeric record ID.
 | 24 | expected_identity | observed_identity |
 | 28 | negated (0/1) | reserved (0) |
 
-Kinds are PRESENCE=1, ENTRY=2, IDENTITY=3. A visitor number can be represented as
-person_id for an IDENTITY record. observed_identity then holds the person's ID.
+Kinds are PRESENCE=1, ENTRY=2, IDENTITY=3. For IDENTITY records, person_id identifies the subject being checked, such as a
+credential, voucher or cue. expected_identity and observed_identity contain the
+values to compare; these may be person IDs or documented property codes.
 No case record ID is reused within a case. An evidence link is uniquely identified
 by its (claim_id, evidence_id) pair, regardless of interpretation.
 
@@ -60,12 +63,14 @@ invalid records and out-of-window records give Insufficient Evidence.
 - PRESENCE: evidence must cover the entire positive claim window to support it.
   Partial overlap is insufficient. Any overlap contradicts a claim of absence
   throughout that window. A presence record does not establish an entry event.
-- IDENTITY: the same subject/visitor number has a recorded observed identity.
-  Compare it with expected_identity; invert the conclusion for a negated claim.
+- IDENTITY: compare the observed and expected values for the same subject.
+  Invert the conclusion for a negated claim. A match establishes that property
+  only; credential ownership does not establish who used it later.
 
 A single unrelated log entry cannot establish that someone was absent. This
 starter has no complete-log absence rule. Add that only with explicit completeness
-metadata and tests. Full-window alibi judgments belong to the written case rules.
+metadata and tests. The checker tests full-window coverage for a presence claim;
+the written case rules combine the resulting findings into a final argument.
 
 ## Ownership boundaries
 
@@ -109,7 +114,8 @@ native save dialog confirms overwrites. This baseline uses ANSI Windows paths
 limited to 259 characters; Unicode/long-path support can be added to core later.
 
 The complete data-shape example in tests/fixtures/sample_case.c is linked only into
-host tests. After Hours has provisional production content. The two remaining cases are pending.
+host tests. All three production cases now have complete content and report READY
+through make check-cases. Playtesting remains necessary to assess story clarity.
 
 ## Independent feature boundary
 
@@ -131,9 +137,9 @@ a data-shape example and src/cases/after_hours.c as the current production examp
 
 | Case | Deduction | Current content |
 |---|---|---|
-| After Hours | A contradiction followed by timed alibis. | Provisional playable script. |
-| The Final Bow | Test an alibi with a timed observation and cue log. | Pending. |
-| The Midnight Exhibit | Connect a visitor number across two records. | Pending. |
+| After Hours | A contradiction followed by timed alibis. | Playable with a case-specific ending. |
+| The Final Bow | Test a booth alibi against an early sighting, cue mode and complete alibis. | Playable with a case-specific ending. |
+| The Midnight Exhibit | Combine registered identity, verified entry and complete alibis. | Playable with a case-specific ending. |
 
 For each case:
 
@@ -152,11 +158,11 @@ For each case:
 7. Run `make check-cases`, then the tests and Windows playtest checklist in README.
    Ask a peer to solve the case without reading its solution. A lie alone is not guilt.
 
-The provisional After Hours incident window is 9:54-9:58 p.m. Alex's 9:42 lab entry
+The After Hours incident window is 9:54-9:58 p.m. Alex's 9:42 lab entry
 contradicts the denial and unlocks a front-desk alibi. The strong authored argument
 names Sam with links 102/202 as Contradicts, 103/203 as Supports, and 104/204 as
 Supports. The README walkthrough explains how to test it. Review motive and story
-fairness before treating this short baseline as the final narrative.
+fairness through playtesting; READY validates the data, not the quality of the story.
 
 
 ## Optional guided opening and interviews
@@ -171,18 +177,45 @@ record or cdecl entry point. Existing designated initializers can omit them.
 - TleCaseGuide contains hook, first_objective, next_objective, first_claim_id,
   and first_evidence_id. It describes a one-link introductory reveal, and both
   IDs must be initially available and match that reveal's required pair.
-- Cases 2 and 3 can set guide to NULL and use their full initial clue set. Their
-  scripted reveals can still require one or two links. Keep one evidence unlock;
-  the other interview replies provide character/context without secretly adding records.
-- Case 1 marks the later claims and clues reveal_only. The UI initially presents
-  C101/E201, then opens the remaining file after the real checker validates the
-  contradiction. Other suspect replies and final accusation become available then.
-- The unlock speaker is derived from the reveal's claim. That speaker uses
-  `tle_game_try_reveal`; other speakers use the dialogue lookup. A reply alone
-  does not alter links, unlock records, change a verdict, or grade an interpretation.
+- All three current cases use a guided opening. The player completes two initial
+  questions, compares the first statement with the first record, and follows up.
+  The validated opening contradiction unlocks the expanded evidence file.
+- In Case 1, E201 is available initially; asking Alex the first question collects
+  C101. C101/E201 Contradicts unlocks the later records. Case 2 uses C301/E401;
+  Case 3 uses C501/E601 for their respective opening contradictions.
+- TleInterviewQuestion maps a scripted answer to an optional claim ID. Regular
+  questions can collect statements; context-only answers do not invent claims.
+  Questions marked recorded_on_reveal are collected when the opening reveal runs.
+- TleLinkDialogue maps an exact evidence/claim pair to a speaker and response.
+  Later follow-ups discuss that record without grading the selected interpretation
+  or unlocking more evidence. The core still evaluates reveals and accusations.
+- A guide may be NULL for future unguided cases. The current three guides remain
+  enabled; optional feature work does not need to edit them.
 
 After Hours keeps the final argument C102/E202 Contradicts, C103/E203 Supports,
-and C104/E204 Supports. E202's written transcript describes the actual attack;
-the numeric record establishes Sam's presence over the relevant window. E205
-adds a recipient-identity clue with subject 7001 and Sam's identity 2. The story
-and report must explain those contents; NASM does not read video or infer motive.
+and C104/E204 Supports. E202 is the verified laboratory terminal log. It places
+Sam in the lab at 9:52, before the 9:54-9:58 assault window, and contradicts his
+account. It does not record his departure or the attack. E203 and E204 establish
+Alex's and Jamie's complete alibis. Together with the case's restricted-access
+premise, these findings leave Sam as the remaining suspect. E205 identifies Sam
+as the recipient of the audit notice and supplies context, not proof of guilt.
+NASM compares the structured fields; it does not interpret prose, images or motive.
+
+### Optional ending presentation
+
+`TleCaseContent.ending` may point to a `TleCaseEnding` with one to six
+reconstruction beats and a final question, response, and resolution. A null pointer
+keeps the existing epilogue screen. These C-only fields do not alter the NASM
+record layout or calling convention.
+
+The UI reads this data only from a report with `TLE_CORRECT_STRONG` and
+`report_ready`. Each production case shows its own findings, then the closing response, then
+the stamped dossier. The final response is post-solution narrative, not evidence
+required by an accepted argument. Viewing a report preserves the ending step.
+An unsuccessful accusation cannot advance through this sequence.
+
+The Final Bow uses claim IDs 301-306 and evidence IDs 401-406. Cue 41 is identity
+subject 8201: mode 1 means automatic and mode 2 means manual. This compares an
+event property, not a person's identity or presence. Voucher 82 is subject 8202
+and its approver identity is Felix (1). Pair-specific dialogue maps both subjects
+back to Felix for interviews. The existing 32-byte evaluator records are unchanged.

@@ -70,6 +70,23 @@ static const TleRequiredLink required[] = {
 };
 static const TleArgumentSet arguments[] = {{required, COUNT(required)}};
 static const TleCaseGuide guide = {"One late entry. A credential without a name.", "First lead: interview Mira and compare her account with the archive room log.", "Distinguish credential ownership from actual use. Check the full incident window for each account.", 501, 601};
+static const TleEndingBeat ending_beats[] = {
+    {"11:38 p.m.","Mira's secret was an earlier visit.",
+     "Mira retrieved a missing inventory copy without permission. The entry log exposes her lie, but that visit was before the assault.\n\nThe short workstation snapshot is not a full alibi. The separate continuous recording is what accounts for her later.",
+     "E601 / Archive room log   +   E609 / Snapshot   +   E603 / Continuous recording"},
+    {"11:52 p.m.","A credential becomes a verified person.",
+     "V-017 belongs to Enzo. A scan alone could not tell you who used it.\n\nThe guard independently matched the entrant's face to the registered photo. The access review keeps that entrant in the gallery until 11:58. Together, the records identify Enzo's late return.",
+     "E608 / Gate event   +   E605 / Credential register   +   E607 / Gate review"},
+    {"11:55-11:57 p.m.","No gap in either alibi.",
+     "The continuous recordings keep Mira at the archive station and Lia in the security office for the whole incident. Shorter records could not do that.\n\nWith outsiders excluded and Enzo's return verified, the timeline leaves one suspect. His revision approval explains the dispute, not the assault by itself.",
+     "E603 / Archive recording   +   E604 / Security recording   +   E607 / Gate review"}
+};
+static const TleCaseEnding ending = {
+    ending_beats,COUNT(ending_beats),
+    "The guard identified you, not just your credential. Mira and Lia are accounted for. Why did you return to see Isla?",
+    "I wanted her to withdraw the review of the photo changes. She refused. We argued. I hit her, then left her there.\n\nI thought the card record would leave enough doubt about who had come back.",
+    "Mira and Lia are cleared by the complete recordings. Enzo's response is added to the findings.\n\nIsla receives treatment. The file and exhibition records are forwarded to the authorities."
+};
 static const TleCaseContent content = {
     .briefing = "Isla Santos was found injured at 12:05 a.m. The verified incident window was 11:55-11:57 p.m. the previous evening. Controlled access excludes outsiders and limits the possible suspects to three people. Isla had requested a review of several exhibition discrepancies. A late entry lists V-017 without a name. Begin with Mira and the archive room log.",
     .suspects = suspects, .suspect_count = COUNT(suspects),
@@ -81,7 +98,7 @@ static const TleCaseContent content = {
     .dialogues = dialogues, .dialogue_count = COUNT(dialogues), .guide = &guide,
     .link_dialogues = link_dialogues, .link_dialogue_count = COUNT(link_dialogues),
     .epilogue = "The verified late entry, not credential ownership alone, places Enzo in the gallery. The complete recordings clear Mira and Lia. The file is closed and forwarded to the authorities. Isla receives treatment, and the exhibition records are reviewed.",
-    .questions = questions, .question_count = COUNT(questions)
+    .questions = questions, .question_count = COUNT(questions), .ending = &ending
 };
 const TleCaseInfo tle_midnight_exhibit = {
     .id = 3, .title = "The Midnight Exhibit",

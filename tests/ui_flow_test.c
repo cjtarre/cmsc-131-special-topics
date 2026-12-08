@@ -10,7 +10,7 @@ static int failures;
     else { printf("PASS %s\n",label); } \
 } while (0)
 /* Select records through the same paged wizard actions used by the player. */
-static int midnight_save(int32_t claim_id,int32_t evidence_id,int result)
+static int case_save_finding(int32_t claim_id,int32_t evidence_id,int result)
 {
     action(A_NEW_LINK);
     size_t e=0,c=0;
@@ -27,6 +27,62 @@ static int midnight_save(int32_t claim_id,int32_t evidence_id,int result)
            last_saved_link.claim_id==claim_id && last_saved_link.evidence_id==evidence_id &&
            last_saved_link.interpretation==result;
 }
+static void check_final_bow(void)
+{
+    char error[200],report[16384];
+    CHECK(tle_case_validate(&tle_final_bow,error,sizeof(error))==TLE_CASE_READY,"Final Bow validates as a complete case");
+    action(A_CASE_BASE+1);action(A_INVESTIGATE);
+    CHECK(view==V_SUSPECTS && person() && person()->id==1 && evidence_count()==1,"Final Bow begins with Felix and one record");
+    action(A_QUESTION_BASE);action(A_QUESTION_BASE+1);
+    CHECK(initial_interview_complete() && claim_discovered(301),"Final Bow collects the opening interview");
+    CHECK(case_save_finding(301,401,TLE_CONTRADICTS),"Final Bow files its opening contradiction");
+    action(A_ASK);
+    CHECK(game.reveal_unlocked && view==V_RESPONSE && claim_discovered(302) && evidence_count()==6,
+          "Final Bow unlocks Felix's revised alibi and six records");
+    action(A_MEET_OTHERS);action(A_SUSPECT_BASE);
+    action(A_QUESTION_BASE+3);action(A_QUESTION_BASE+4);
+    CHECK(claim_discovered(305) && claim_discovered(306),"Final Bow collects cue and voucher accounts from Felix");
+    action(A_SUSPECT_BASE+1);action(A_QUESTION_BASE+5);action(A_QUESTION_BASE+6);
+    action(A_SUSPECT_BASE+2);action(A_QUESTION_BASE+7);action(A_QUESTION_BASE+8);
+    CHECK(claim_count()==6 && claim_discovered(303) && claim_discovered(304),"Final Bow collects both other alibis");
+    CHECK(case_save_finding(302,402,TLE_INSUFFICIENT),"Final Bow files an incomplete booth sighting");
+    CHECK(case_save_finding(302,405,TLE_INSUFFICIENT),"Final Bow separates cue mode from personal presence");
+    CHECK(case_save_finding(305,405,TLE_CONTRADICTS),"Final Bow files the automatic cue contradiction");
+    action(A_ASK);
+    CHECK(view==V_RESPONSE && active_dialogue && dialogue_person_id==1 && !dialogue_is_reveal,
+          "Final Bow cue follow-up returns to Felix rather than the system subject ID");
+    CHECK(case_save_finding(306,406,TLE_CONTRADICTS),"Final Bow files the disputed voucher");
+    CHECK(case_save_finding(303,403,TLE_SUPPORTS),"Final Bow files Nico's full alibi");
+    CHECK(!can_accuse(),"Final Bow still requires Bea's account to be tested");
+    CHECK(case_save_finding(304,404,TLE_SUPPORTS) && can_accuse(),"Final Bow unlocks accusation after testing three speakers");
+    /* Saved indices: opening 0, booth 1, cue versus booth 2, cue mode 3,
+       voucher 4, Nico 5, Bea 6. */
+    action(A_ACCUSATION);action(A_SUSPECT_BASE+1);action(A_LINK_BASE+3);
+    action(A_LNEXT);action(A_LINK_BASE+5);action(A_LINK_BASE+6);action(A_REPORT);
+    CHECK(game.report.outcome==TLE_INCORRECT_SUSPECT && !accepted_ending(),"Final Bow wrong suspect cannot access the ending");
+    action(A_ENDING_NEXT);
+    CHECK(!accepted_ending() && !(completed_cases&2u),"Final Bow cannot advance an unsuccessful outcome");
+    action(A_RETRY);action(A_ACCUSATION);action(A_SUSPECT_BASE);action(A_LINK_BASE+1);
+    action(A_LNEXT);action(A_LINK_BASE+5);action(A_LINK_BASE+6);action(A_REPORT);
+    CHECK(game.report.outcome==TLE_CORRECT_WEAK && !accepted_ending(),"Final Bow two full alibis and a booth sighting remain incomplete");
+    CHECK(tle_report_format(&game.report,report,sizeof(report))>0 && !strstr(report,content()->ending->response),
+          "Final Bow open report withholds the final response");
+    action(A_RETRY);action(A_ACCUSATION);action(A_SUSPECT_BASE);action(A_LINK_BASE+3);
+    action(A_LNEXT);action(A_LINK_BASE+5);action(A_LINK_BASE+6);action(A_REPORT);
+    CHECK(game.report.outcome==TLE_CORRECT_STRONG && accepted_ending()==content()->ending && ending_step==0,
+          "Final Bow strong argument starts its own reconstruction");
+    action(A_ENDING_NEXT);action(A_OPEN_REPORT);action(A_ENDING);
+    CHECK(ending_step==1,"Final Bow report viewing preserves reconstruction progress");
+    action(A_ENDING_BACK);CHECK(ending_step==0,"Final Bow can revisit a reconstruction finding");
+    for(size_t i=0;i<content()->ending->beat_count;i++)action(A_ENDING_NEXT);
+    CHECK(!ending_is_closed() && ending_step==3,"Final Bow presents Felix's final response before closure");
+    action(A_ENDING_NEXT);
+    CHECK(ending_is_closed() && (completed_cases&2u),"Final Bow reaches the stamped dossier");
+    CHECK(tle_report_save(&game,"build/test-final-bow-report.txt",error,sizeof(error)),"Final Bow report exports after closure");
+    remove("build/test-final-bow-report.txt");
+    action(A_CASES);CHECK(view==V_CASES,"Final Bow returns to the archive without requiring an export");
+}
+
 static void check_midnight(void)
 {
     char report[8192],error[200];
@@ -52,7 +108,7 @@ static void check_midnight(void)
     CHECK(!evidence_text_mode && link_step==LINK_COMPARE,"visual preference can be restored without changing wizard step");
     action(A_EVIDENCE_VIEW);action(A_NEW_LINK);
     CHECK(!evidence_text_mode && !evidence_chosen,"new finding resets to visual evidence mode");
-    CHECK(midnight_save(501,601,TLE_SUPPORTS),"Midnight stores an initial incorrect theory");
+    CHECK(case_save_finding(501,601,TLE_SUPPORTS),"Midnight stores an initial incorrect theory");
     action(A_ASK);
     CHECK(!game.reveal_unlocked && intro_review_needed,"Midnight rejects incorrect opening interpretation");
     action(A_REVISE_SAVED);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);action(A_ASK);
@@ -63,7 +119,7 @@ static void check_midnight(void)
     CHECK(claim_discovered(502) && claim_discovered(505) && claim_discovered(506),"Midnight collects Enzo's three claims");
     action(A_SUSPECT_BASE+2);action(A_QUESTION_BASE+6);action(A_QUESTION_BASE+7);
     CHECK(claim_count()==6 && claim_discovered(504),"Midnight collects Lia's account and context");
-    CHECK(midnight_save(502,602,TLE_INSUFFICIENT),"Midnight early entry can be filed as inconclusive");
+    CHECK(case_save_finding(502,602,TLE_INSUFFICIENT),"Midnight early entry can be filed as inconclusive");
     TleEvaluatedLink evaluated;
     CHECK(tle_game_evaluate_link(&game,last_saved_link,&evaluated)==TLE_ACTION_OK && evaluated.computed==TLE_INSUFFICIENT,
           "Midnight evaluator does not treat an earlier entry as proof of later absence");
@@ -73,22 +129,22 @@ static void check_midnight(void)
           "Midnight partial archive recording cannot establish full alibi");
     CHECK(tle_game_evaluate_link(&game,(TleLink){504,610,TLE_INSUFFICIENT},&evaluated)==TLE_ACTION_OK && evaluated.computed==TLE_INSUFFICIENT,
           "Midnight key receipt cannot establish full alibi");
-    CHECK(midnight_save(502,607,TLE_CONTRADICTS),"Midnight later entry contradicts the denial");
+    CHECK(case_save_finding(502,607,TLE_CONTRADICTS),"Midnight later entry contradicts the denial");
     CHECK(tle_game_evaluate_link(&game,last_saved_link,&evaluated)==TLE_ACTION_OK && evaluated.interpretation_correct==1,
           "Midnight timed entry evaluates correctly");
-    CHECK(midnight_save(506,606,TLE_SUPPORTS),"Midnight revision signature supports approval, not guilt");
+    CHECK(case_save_finding(506,606,TLE_SUPPORTS),"Midnight revision signature supports approval, not guilt");
     CHECK(tle_game_evaluate_link(&game,last_saved_link,&evaluated)==TLE_ACTION_OK && evaluated.interpretation_correct==1,
           "Midnight revision identity evaluates correctly");
     CHECK(tle_game_evaluate_link(&game,(TleLink){505,606,TLE_INSUFFICIENT},&evaluated)==TLE_ACTION_OK && evaluated.computed==TLE_INSUFFICIENT,
           "Midnight a signature about another subject cannot establish credential identity");
-    CHECK(midnight_save(505,605,TLE_SUPPORTS),"Midnight files the credential ownership confirmation");
+    CHECK(case_save_finding(505,605,TLE_SUPPORTS),"Midnight files the credential ownership confirmation");
     action(A_ASK);
     CHECK(view==V_RESPONSE && dialogue_person_id==2 && active_dialogue && strstr(active_dialogue->question,"V-017"),
           "Midnight credential follow-up routes to Enzo, not credential subject ID");
     CHECK(!can_accuse(),"Midnight multiple findings about Enzo alone do not enable accusation");
-    CHECK(midnight_save(503,603,TLE_SUPPORTS),"Midnight files Mira's continuous alibi");
+    CHECK(case_save_finding(503,603,TLE_SUPPORTS),"Midnight files Mira's continuous alibi");
     CHECK(!can_accuse(),"Midnight still requires Lia's account");
-    CHECK(midnight_save(504,604,TLE_SUPPORTS) && can_accuse(),"Midnight three distinct speakers and records unlock accusation");
+    CHECK(case_save_finding(504,604,TLE_SUPPORTS) && can_accuse(),"Midnight three distinct speakers and records unlock accusation");
     /* Saved indices: opening 0, early entry 1, late entry 2, revision 3,
        credential 4, Mira 5, Lia 6. */
     action(A_ACCUSATION);action(A_SUSPECT_BASE);action(A_LNEXT);
@@ -113,6 +169,17 @@ static void check_midnight(void)
           "Midnight successful report includes the resolution and epilogue");
     CHECK(tle_report_save(&game,"build/test-midnight-report.txt",error,sizeof(error)),"Midnight report exports to a text file");
     remove("build/test-midnight-report.txt");
+    CHECK(accepted_ending()==content()->ending && ending_step==0 && !ending_is_closed(),
+          "Midnight starts its own reconstruction before closure");
+    action(A_ENDING_NEXT);action(A_OPEN_REPORT);action(A_ENDING);
+    CHECK(ending_step==1,"Midnight optional report preserves the current finding");
+    action(A_ENDING_BACK);CHECK(ending_step==0,"Midnight reconstruction supports Back");
+    for(size_t i=0;i<content()->ending->beat_count;i++)action(A_ENDING_NEXT);
+    CHECK(ending_step==3 && !ending_is_closed(),"Midnight presents Enzo's final response before closure");
+    action(A_ENDING_NEXT);
+    CHECK(ending_is_closed(),"Midnight reaches its stamped dossier after the response");
+    action(A_ENDING_REPLAY);CHECK(ending_step==0,"Midnight can replay its reconstruction");
+    for(size_t i=0;i<=content()->ending->beat_count;i++)action(A_ENDING_NEXT);
     action(A_OPEN_REPORT);CHECK(view==V_REPORT,"Midnight opens the accepted report");
     action(A_CASES);action(A_CASE_BASE);
     CHECK(game.active_case==&tle_after_hours && !game.link_count && !game.reveal_unlocked && !game.report_ready && (completed_cases&4u),
@@ -220,7 +287,7 @@ int main(void)
     action(A_INVESTIGATE);
     CHECK(view==V_SUSPECTS && person() && person()->id==1,"investigation starts with Alex's interview");
     CHECK(wcscmp(first_interview_title(),L"Interview Alex")==0 &&
-          wcscmp(first_record_action(),L"EXAMINE THE ENTRY LOG")==0,"After Hours retains its opening labels");
+          wcscmp(first_record_action(),L"EXAMINE ENTRY LOG")==0,"After Hours retains its opening labels");
     /* A temporary case fixture proves the UI derives its name from case data. */
     TleCaseInfo alternate=tle_after_hours;
     TleCaseContent alternate_content=*alternate.content;
@@ -230,7 +297,7 @@ int main(void)
     alternate_content.suspects=alternate_suspects;alternate.content=&alternate_content;
     game.active_case=&alternate;
     CHECK(wcscmp(first_interview_title(),L"Interview Felix")==0 &&
-          wcscmp(first_record_action(),L"EXAMINE THE FIRST RECORD")==0 &&
+          wcscmp(first_record_action(),L"EXAMINE FIRST RECORD")==0 &&
           wcscmp(current_objective(),L"Finish the initial interview.")==0,"other guided cases use their own opening labels");
     game.active_case=&tle_after_hours;
     InterviewChoice options[4];
@@ -357,6 +424,8 @@ int main(void)
     CHECK(view==V_ENDING && game.report.outcome==TLE_INCORRECT_SUSPECT && !(completed_cases&1u),
           "wrong accusation leaves the case open");
     CHECK(!closed_subject() && resolved_count()==0,"wrong verdict exposes no final determination or resolved progress");
+    action(A_ENDING_NEXT);action(A_ENDING_REPLAY);
+    CHECK(!accepted_ending() && ending_step==0,"unsuccessful accusation cannot access closing story");
     action(A_RETRY);
     CHECK(view==V_ANALYSIS && game.link_count==4,"retry preserves all evidence links");
     action(A_ACCUSATION);action(A_SUSPECT_BASE+1);action(A_LINK_BASE+1);action(A_LINK_BASE+2);action(A_REPORT);
@@ -367,6 +436,18 @@ int main(void)
     CHECK(view==V_ENDING && game.report_ready,"submit action opens the narrative ending");
     CHECK(game.report.outcome==TLE_CORRECT_STRONG && (completed_cases&1u),"strong result closes the case");
     CHECK(closed_subject() && closed_subject()->id==2 && resolved_count()==1,"closed case reveals accepted suspect and updates progress");
+    CHECK(accepted_ending() && ending_step==0 && !ending_is_closed(),"accepted case starts with reconstruction, not the closing stamp");
+    action(A_ENDING_BACK);CHECK(ending_step==0,"reconstruction back stops at the first finding");
+    action(A_ENDING_NEXT);action(A_OPEN_REPORT);action(A_ENDING);
+    CHECK(ending_step==1 && view==V_ENDING,"optional report preserves reconstruction progress");
+    action(A_ENDING_BACK);CHECK(ending_step==0,"reconstruction supports review of the previous finding");
+    action(A_ENDING_NEXT);action(A_ENDING_NEXT);action(A_ENDING_NEXT);
+    CHECK(ending_step==accepted_ending()->beat_count && !ending_is_closed(),"final response follows all reconstruction findings");
+    action(A_ENDING_NEXT);CHECK(ending_is_closed(),"closing the file reaches the stamped dossier");
+    size_t final_step=ending_step;action(A_ENDING_NEXT);
+    CHECK(ending_step==final_step,"continuing cannot run past the ending");
+    action(A_ENDING_REPLAY);CHECK(ending_step==0 && !ending_is_closed(),"explicit review replays reconstruction without another accusation");
+    for(size_t i=0;i<=accepted_ending()->beat_count;i++)action(A_ENDING_NEXT);
     action(A_OPEN_REPORT);CHECK(view==V_REPORT && stamp_progress==100,"optional report stops stamp animation");
     action(A_ENDING);CHECK(view==V_ENDING && stamp_progress==100,"report returns to settled conclusion without replaying stamp");
     action(A_CASES);CHECK(view==V_CASES && (completed_cases&1u),"archive retains case closure in this session");
@@ -440,7 +521,10 @@ int main(void)
             {L"OPEN CASE FILE",169,46,15},{L"START INVESTIGATION",244,51,15},
             {L"COMPARE STATEMENT",330,48,15},{L"FOLLOW UP WITH ENZO",409,52,15},
             {L"CONTINUE INVESTIGATION",294,52,15},{L"REMOVE SELECTED",202,48,15},
-            {L"SUBMIT ACCUSATION",246,48,15}
+            {L"SUBMIT ACCUSATION",246,48,15},
+            {L"HEAR THE FINAL RESPONSE",316,52,15},
+            {L"REVIEW THE RECONSTRUCTION",373,52,15},
+            {L"CLOSE THE CASE FILE",316,52,15}
         };
         int prior_display=display_size,all_fit=1,compact_fit=1;
         for(int size=14;size<=22;size++){
@@ -454,6 +538,29 @@ int main(void)
         display_size=prior_display;
         CHECK(all_fit,"action captions fit at all supported display sizes without ellipses");
         CHECK(compact_fit,"compact actions retain usable label width");
+        int endings_fit=1;
+        for(int size=14;size<=22;size++){
+            display_size=size;
+            for(size_t c=0;c<tle_case_count();c++){
+                const TleCaseEnding *e=tle_case_at(c)->content->ending;
+                const char *fields[10];int widths[10],heights[10],preferred[10];size_t count=0;
+                for(size_t b=0;b<e->beat_count;b++){
+                    fields[count]=e->beats[b].text;widths[count]=939;heights[count]=174;preferred[count++]=21;
+                }
+                fields[count]=e->question;widths[count]=754;heights[count]=88;preferred[count++]=18;
+                fields[count]=e->response;widths[count]=754;heights[count]=128;preferred[count++]=19;
+                fields[count]=e->resolution;widths[count]=477;heights[count]=145;preferred[count++]=16;
+                for(size_t j=0;j<count;j++){
+                    const wchar_t *value=wide(fields[j]);
+                    int text_size=ending_text_size(value,widths[j],heights[j],preferred[j]);
+                    HGDIOBJ old=SelectObject(dc,font(text_size,0,0));RECT measured={0,0,widths[j],0};
+                    DrawTextW(dc,value,-1,&measured,DT_LEFT|DT_WORDBREAK|DT_NOPREFIX|DT_CALCRECT);
+                    SelectObject(dc,old);if(measured.bottom>heights[j])endings_fit=0;
+                }
+            }
+        }
+        display_size=prior_display;
+        CHECK(endings_fit,"all three ending scenes fit their text panels at every display size");
         CHECK(store_link(),"layout check has one saved link");
         selected[0]=0;draw();
         for(int i=0;i<hit_count;i++)if(hits[i].action==A_LINK_BASE)keyboard_focus=i;
@@ -510,7 +617,9 @@ int main(void)
     if(layout_dc)DeleteDC(layout_dc);
     ReleaseDC(hwnd,screen);
 #endif
+    check_final_bow();
     check_midnight();
+    CHECK(resolved_count()==3,"archive progress records three resolved cases in this session");
     DestroyWindow(hwnd);
     printf("%d failure(s). UI-action integration; visual checks are separate.\n",failures);
     return failures?1:0;

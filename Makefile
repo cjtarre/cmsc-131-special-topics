@@ -45,8 +45,9 @@ build/contract_test.exe: tests/contract_test.c $(CORE) $(HEADERS) build/evidence
 	$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/contract_test.c $(CORE) build/evidence.obj -o $@
 
 # Run on Windows in the same terminal used for the labs.
-check: build/contract_test.exe
+check: build/contract_test.exe build/case_flow_asm_test.exe
 	./build/contract_test.exe
+	./build/case_flow_asm_test.exe
 
 # Host-only C checks. These do not compile the UI or test the NASM routine.
 check-reference: build/reference_test.exe
@@ -88,3 +89,14 @@ check-ui: build/ui_flow_test.exe
 
 build/ui_flow_test.exe: tests/ui_flow_test.c src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj
 	$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) tests/ui_flow_test.c $(FEATURES) $(CORE) build/evidence.obj -o $@ -luser32 -lgdi32 -lcomdlg32
+
+# All production stories, reveals and verdicts through either evaluator.
+.PHONY: check-stories
+check-stories: build/case_flow_test.exe
+	./build/case_flow_test.exe
+
+build/case_flow_test.exe: tests/case_flow_test.c tests/evidence_adapter.c $(CORE) $(HEADERS) | build
+	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DTLE_HOST_TEST tests/case_flow_test.c $(CORE) tests/evidence_adapter.c -o $@
+
+build/case_flow_asm_test.exe: tests/case_flow_test.c $(CORE) $(HEADERS) build/evidence.obj
+	$(CC) -m32 $(CPPFLAGS) $(CFLAGS) -DTLE_CASE_FLOW_ASM tests/case_flow_test.c $(CORE) build/evidence.obj -o $@
