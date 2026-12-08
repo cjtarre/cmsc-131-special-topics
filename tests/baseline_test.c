@@ -86,6 +86,22 @@ int main(void)
     check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"guide cannot start from a hidden claim");
     changed_guide=*case_content->guide;changed_guide.hook="";
     check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"guide requires an opening hook");
+    changed_content=*case_content;
+    TleCaseEnding ending=*case_content->ending;
+    changed_content.ending=&ending;
+    check(ending.beat_count==3 && strstr(ending.beats[1].text,"does not record"),
+          "ending reconstructs three findings without inventing attack footage");
+    ending.beat_count=7;
+    check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"ending bounds rejected before UI access");
+    ending=*case_content->ending;ending.beats=NULL;
+    check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"ending requires reconstruction records");
+    ending=*case_content->ending;ending.response="";
+    check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"ending requires a final response");
+    ending=*case_content->ending;
+    TleEndingBeat beats[3];memcpy(beats,ending.beats,sizeof(beats));ending.beats=beats;beats[0].sources="";
+    check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_INVALID,"ending findings require evidence sources");
+    changed_content.ending=NULL;
+    check(tle_case_validate(&changed,error,sizeof(error))==TLE_CASE_READY,"other cases can retain the existing ending without new metadata");
     tle_game_init(&game);
     check(tle_game_select_case(&game,0),"start After Hours");
     check(!tle_game_put_link(&game,(TleLink){103,203,TLE_SUPPORTS}),"hidden follow-up link rejected");
@@ -155,7 +171,7 @@ int main(void)
     char alternate_report[8192];
     check(tle_report_format(&alternate_outcome,alternate_report,sizeof(alternate_report))>0 &&
           strcmp(alternate_report,failed_report)==0,"weak and wrong outcomes have identical public feedback for the same submission");
-    check(strstr(text,"CASE CLOSED") && strstr(text,"Two more files await review"),"strong report includes the epilogue");
+    check(strstr(text,"CASE CLOSED") && strstr(text,"You return the folder to the archive"),"strong report includes the epilogue");
     tle_game_put_link(&game,(TleLink){102,202,TLE_SUPPORTS});
     check(!game.report_ready,"editing a link invalidates current export");
     check(!tle_report_save(&game,path,error,sizeof(error)),"invalidated report cannot overwrite a file");

@@ -275,5 +275,15 @@ TleCaseStatus tle_case_validate(const TleCaseInfo *info, char *error,
             return fail(error, capacity, "Guide needs a hook, objectives, and the initial reveal pair.");
         }
     }
+    if (content->ending) {
+        const TleCaseEnding *e=content->ending;
+        if (!e->beats || !e->beat_count || e->beat_count>6 ||
+            !has_text(e->question) || !has_text(e->response) || !has_text(e->resolution))
+            return fail(error, capacity, "Ending needs bounded reconstruction and closing dialogue.");
+        for (size_t i=0;i<e->beat_count;i++)
+            if (!has_text(e->beats[i].time) || !has_text(e->beats[i].title) ||
+                !has_text(e->beats[i].text) || !has_text(e->beats[i].sources))
+                return fail(error, capacity, "Ending beat needs a time, finding, and sources.");
+    }
     return TLE_CASE_READY;
 }

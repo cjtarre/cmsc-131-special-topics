@@ -77,6 +77,22 @@ typedef struct {
     int32_t first_evidence_id;
 } TleCaseGuide;
 
+/* Optional, post-solution presentation. Never passed to the evidence checker. */
+typedef struct {
+    const char *time;
+    const char *title;
+    const char *text;
+    const char *sources;
+} TleEndingBeat;
+
+typedef struct {
+    const TleEndingBeat *beats;
+    size_t beat_count;
+    const char *question;
+    const char *response;
+    const char *resolution;
+} TleCaseEnding;
+
 typedef struct {
     const char *briefing;
     const TleSuspect *suspects;
@@ -98,6 +114,7 @@ typedef struct {
     const char *epilogue;
     const TleInterviewQuestion *questions;
     size_t question_count;
+    const TleCaseEnding *ending;
 } TleCaseContent;
 
 /* Read-only narrative preview. No evaluator records, reveal rules or verdicts.

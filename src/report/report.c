@@ -99,6 +99,8 @@ int tle_report_format(const TleReportSnapshot *snapshot, char *buffer, size_t ca
         }
     }
     append(&out,"\r\nCASE EXPLANATION\r\n%s\r\n",content->solution);
+    if (content->ending) append(&out,"\r\nFINAL INTERVIEW / AFTER THE DEDUCTION\r\nQuestion: %s\r\nResponse: %s\r\n",
+                                content->ending->question,content->ending->response);
     if (content->epilogue) append(&out,"\r\nCASE CLOSED\r\n%s\r\n",content->epilogue);
     return out.failed ? -1 : (int)out.used;
 }

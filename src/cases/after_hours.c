@@ -74,6 +74,25 @@ static const TleCaseGuide guide = {
     "Next lead: account for all three suspects from 9:54 to 9:58.",
     101,201
 };
+/* Shown only after an accepted accusation. The response is an ending scene,
+   not a clue the player must somehow collect before submitting. */
+static const TleEndingBeat ending_beats[] = {
+    {"9:42 p.m.", "The first lie was not the answer.",
+     "Alex entered the lab despite denying it. But the desk note places him elsewhere during the assault. Dr. Santos was heard alive after he left.\n\nYou found a lie. Then you checked what it actually proved.",
+     "E201 / Laboratory entry log   +   E203 / Front desk witness note"},
+    {"9:52 p.m.", "Sam's account breaks.",
+     "Sam said he never returned after 9:45. The verified terminal log places him in the lab at 9:52.\n\nIt does not record his departure or the attack. The contradiction matters, but it needs the rest of the timeline.",
+     "E202 / Laboratory terminal log   +   Sam's recorded account"},
+    {"9:54-9:58 p.m.", "Two alibis. One remaining suspect.",
+     "Alex is at the front desk. Jamie is in the media booth. Both records cover the full assault window.\n\nAccess checks exclude outsiders. With Alex and Jamie accounted for, Sam is the only remaining suspect.",
+     "E203 / Front desk witness note   +   E204 / Media booth recording"}
+};
+static const TleCaseEnding ending = {
+    ending_beats, sizeof(ending_beats)/sizeof(ending_beats[0]),
+    "Alex and Jamie are accounted for during the assault. Your account conflicts with the records. What happened after you returned?",
+    "I thought I could stop her from reporting the invoices. We argued. I struck her. Then I left her there.\n\nI thought hiding the visit would keep my name out of it.",
+    "Alex and Jamie are cleared by their verified alibis. Sam's response is added to your findings.\n\nThe laboratory file is closed and forwarded to the authorities."
+};
 static const TleCaseContent content = {
     .briefing = "At 10:05 p.m., Jamie found Dr. Elena Santos dead in the campus lab.\n\nA fatal assault occurred between 9:54 and 9:58. Access checks rule out anyone besides the three staff under investigation. Begin with Alex's account.\n\nRecord times and identifications are verified.",
     .suspects=suspects,.suspect_count=3,
@@ -85,7 +104,8 @@ static const TleCaseContent content = {
     .dialogues=dialogues,.dialogue_count=3,.guide=&guide,
     .link_dialogues=link_dialogues,.link_dialogue_count=4,
     .questions=questions,.question_count=sizeof(questions)/sizeof(questions[0]),
-    .epilogue="The Records Office accepts your findings. Your reconstruction identifies Sam Cruz as the only suspect who could have committed the assault. The audit records provide context for his return. Alex and Jamie are cleared by their verified alibis.\n\nThe laboratory file is closed and forwarded to the authorities. You return the folder to the archive. Two more files await review."
+    .ending=&ending,
+    .epilogue="The Records Office accepts your findings. Your reconstruction identifies Sam Cruz as the only suspect who could have committed the assault. The audit records provide context for his return. Alex and Jamie are cleared by their verified alibis.\n\nThe laboratory file is closed and forwarded to the authorities. You return the folder to the archive."
 };
 const TleCaseInfo tle_after_hours = {
     .id=1,.title="After Hours",
