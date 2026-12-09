@@ -36,7 +36,7 @@
 #include <string.h>
 
 #define SEARCH_W 660
-#define SEARCH_H 460
+#define SEARCH_H 478
 #define MARGIN 14
 #define GAP 10
 
@@ -44,6 +44,13 @@
 #define ID_STATUS 102
 #define ID_PREVIEW 103
 #define ID_CLOSE 104
+#define ID_QUERY 105
+#define ID_QUERY_LABEL 106
+
+#define QUERY_Y MARGIN
+#define LIST_Y (QUERY_Y + 28 + GAP)
+#define STATUS_Y (LIST_Y + 180 + GAP)
+#define PREVIEW_Y (STATUS_Y + 22 + GAP)
 
 static const char SEARCH_WND_CLASS[] = "TleEvidenceSearchWindow";
 
@@ -57,12 +64,14 @@ typedef struct {
     HWND list;
     HWND preview;
     HWND status;
+    HWND query;
     HBRUSH bg_brush;
     HBRUSH panel_brush;
     HFONT font;
     const TleCaseInfo *case_info;
     int reveal_unlocked;
     int shown;
+    char query_text[256];
 } SearchState;
 
 static const char *kind_name(int32_t kind)
@@ -75,6 +84,31 @@ static const char *kind_name(int32_t kind)
     }
 }
 
+static char ascii_lower(char c)
+{
+    return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+}
+
+/* Case-insensitive ASCII substring search; an empty needle matches at the
+   start so an empty query shows every clue. */
+static const char *find_ci(const char *haystack, const char *needle)
+{
+    size_t n = strlen(needle);
+    if (n == 0) {
+        return haystack;
+    }
+    for (const char *h = haystack; *h; ++h) {
+        size_t i = 0;
+        while (i < n && h[i] && ascii_lower(h[i]) == ascii_lower(needle[i])) {
+            ++i;
+        }
+        if (i == n) {
+            return h;
+        }
+    }
+    return NULL;
+}
+
 static void clear_preview(SearchState *st)
 {
     SetWindowTextA(st->preview, "");
@@ -84,10 +118,12 @@ static void show_available_status(SearchState *st)
 {
     char msg[96];
     if (st->shown == 0) {
-        snprintf(msg, sizeof(msg), "No clues are available in this case yet.");
+        snprintf(msg, sizeof(msg), st->query_text[0]
+                 ? "No clues match your search."
+                 : "No clues are available in this case yet.");
     } else {
         snprintf(msg, sizeof(msg),
-                 "%d clues available - select one to read its record.", st->shown);
+                 "%d clues shown - select one to read its record.", st->shown);
     }
     SetWindowTextA(st->status, msg);
 }
@@ -123,6 +159,7 @@ static void show_selected(SearchState *st)
 static void refresh_results(SearchState *st)
 {
     const TleCaseContent *content = st->case_info->content;
+    GetWindowTextA(st->query, st->query_text, sizeof(st->query_text));
     SendMessageA(st->list, WM_SETREDRAW, FALSE, 0);
     SendMessageA(st->list, LB_RESETCONTENT, 0, 0);
     st->shown = 0;
@@ -131,6 +168,10 @@ static void refresh_results(SearchState *st)
                                                         content->evidence[i].record.id,
                                                         st->reveal_unlocked);
         if (!card) {
+            continue;
+        }
+        if (!find_ci(card->title, st->query_text) &&
+            !find_ci(card->text, st->query_text)) {
             continue;
         }
         LRESULT index = SendMessageA(st->list, LB_ADDSTRING, 0, (LPARAM)card->title);
@@ -165,19 +206,30 @@ static LRESULT CALLBACK search_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
                                DEFAULT_PITCH, L"Segoe UI");
         st->bg_brush = CreateSolidBrush(C_BG);
         st->panel_brush = CreateSolidBrush(C_PANEL);
+        HWND query_label = CreateWindowExA(0, "STATIC", "Search",
+                                           WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
+                                           MARGIN, QUERY_Y, 60, 28,
+                                           window, (HMENU)(LONG_PTR)ID_QUERY_LABEL,
+                                           cs->hInstance, NULL);
+        st->query = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "",
+                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+                                    ES_AUTOHSCROLL,
+                                    MARGIN + 60 + GAP, QUERY_Y,
+                                    SEARCH_W - 2 * MARGIN - 60 - GAP, 28,
+                                    window, (HMENU)(LONG_PTR)ID_QUERY, cs->hInstance, NULL);
         st->list = CreateWindowExA(0, "LISTBOX", "",
                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL |
                                    WS_BORDER | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
-                                   MARGIN, MARGIN, SEARCH_W - 2 * MARGIN, 200,
+                                   MARGIN, LIST_Y, SEARCH_W - 2 * MARGIN, 180,
                                    window, (HMENU)(LONG_PTR)ID_LIST, cs->hInstance, NULL);
         st->status = CreateWindowExA(0, "STATIC", "",
                                      WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
-                                     MARGIN, MARGIN + 200 + GAP, SEARCH_W - 2 * MARGIN, 22,
+                                     MARGIN, STATUS_Y, SEARCH_W - 2 * MARGIN, 22,
                                      window, (HMENU)(LONG_PTR)ID_STATUS, cs->hInstance, NULL);
         st->preview = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "",
                                       WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL |
                                       ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
-                                      MARGIN, MARGIN + 200 + GAP + 22 + GAP,
+                                      MARGIN, PREVIEW_Y,
                                       SEARCH_W - 2 * MARGIN, 150,
                                       window, (HMENU)(LONG_PTR)ID_PREVIEW, cs->hInstance, NULL);
         HWND close_button = CreateWindowExA(0, "BUTTON", "Close",
@@ -187,6 +239,8 @@ static LRESULT CALLBACK search_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
                                             SEARCH_H - MARGIN - 30, 90, 30,
                                             window, (HMENU)(LONG_PTR)ID_CLOSE,
                                             cs->hInstance, NULL);
+        set_font(query_label, st->font);
+        set_font(st->query, st->font);
         set_font(st->list, st->font);
         set_font(st->status, st->font);
         set_font(st->preview, st->font);
@@ -214,6 +268,10 @@ static LRESULT CALLBACK search_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
         return (LRESULT)st->panel_brush;
     }
     case WM_COMMAND:
+        if (HIWORD(wp) == EN_CHANGE && LOWORD(wp) == ID_QUERY) {
+            refresh_results(st);
+            return 0;
+        }
         if (HIWORD(wp) == LBN_SELCHANGE && LOWORD(wp) == ID_LIST) {
             show_selected(st);
             return 0;
@@ -311,7 +369,7 @@ void tle_feature_search(const TleFeatureContext *context)
     EnableWindow(st.owner, FALSE);
     ShowWindow(window, SW_SHOWNORMAL);
     UpdateWindow(window);
-    SetFocus(st.list);
+    SetFocus(st.query);
 
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
