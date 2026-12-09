@@ -133,4 +133,67 @@ static void nb_clear(int case_id){
     MessageBoxA(context->parent,
                 "This investigator tool is available to claim. The baseline game is playable.",
                 "Investigator's notebook", MB_OK | MB_ICONINFORMATION);
+/* DIALOG PROCEDURE */
+
+// WINDOW event handler
+// receives inputs from window interactions
+static INT_PTR CALLBACK NotebookDlgProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    
+	// which case and which window it owns
+	static int s_case_id = 0;
+    static HWND s_edit = NULL;
+
+	// determines which event to do based on msg received
+	switch (msg) {
+
+		// init - runs once (startup)
+	    case WM_INITDIALOG:
+			// update metadata 
+	        s_case_id = (int)lp;
+	        s_edit = GetDlgItem(hwnd, IDC_EDIT_NOTES);
+	        
+			// open window
+			nb_load_edit(s_edit, s_case_id);
+	        return TRUE;
+
+		// trigger an operation
+	    case WM_COMMAND:
+	        switch (LOWORD(wp)) {
+				
+				// clear text from window
+	        	case IDC_BTN_CLEAR:
+	        	    if (nb_has_content(s_case_id)) {
+	        	        if (MessageBoxW(hwnd, L"Clear all notes for this case?", L"Confirm Clear",
+	        	                        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES) {
+	        	            nb_clear(s_case_id);
+	        	            SetWindowTextW(s_edit, L"");
+	        	        }
+	        	    }
+	        	    return TRUE;
+				
+				// close window
+	        	case IDC_BTN_CLOSE:
+
+				// update on saving or closing [nb_save_edit handles both cases]
+	        	case IDOK:
+	        	case IDCANCEL:
+	        	    nb_save_edit(s_edit, s_case_id);
+	        	    EndDialog(hwnd, 0);
+	        	    return TRUE;
+	        	}
+	        break;
+
+		// closes window (remove from view)
+	    case WM_CLOSE:
+	        PostMessageW(hwnd, WM_COMMAND, MAKEWPARAM(IDC_BTN_CLOSE, 0), 0);
+	        return TRUE;
+
+		// destroys window (terminate)
+	    case WM_DESTROY:
+	        s_edit = NULL;
+	        return TRUE;
+	    }
+    return FALSE;
+}
+
 }
