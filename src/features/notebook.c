@@ -1,4 +1,7 @@
 #include "tle_features.h"
+#include <windowsx.h>
+#include <stdlib.h>
+#include <string.h>
 
 /* INVESTIGATOR TOOL: Investigator's notebook
    Build: make FEATURE_NOTEBOOK=1
