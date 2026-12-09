@@ -208,7 +208,7 @@ static void align_dword(BYTE **pp) {
     *pp = (BYTE *)(((uintptr_t)*pp + 3) & ~3);
 }
 
-static void build_notebook_template(BYTE *buf, size_t buf_size, const WCHAR *title) {
+static void build_notebook_template(BYTE *buf, const WCHAR *title) {
     BYTE *p = buf;
 
     // DLGTEMPLATE header
@@ -326,7 +326,7 @@ void tle_feature_notebook(const TleFeatureContext *context) {
         return;
     }
 
-    build_notebook_template(buf, buf_size, title);
+    build_notebook_template(buf, title);
 
     DialogBoxIndirectParamW(
         GetModuleHandleW(NULL),
