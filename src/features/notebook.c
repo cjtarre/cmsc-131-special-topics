@@ -34,8 +34,6 @@
    paste a long note. Closing the app may discard notes for this version.
 */
 
-void tle_feature_notebook(const TleFeatureContext *context)
-
 /* STRUCTS */
 
 #define TLE_MAX_CASES 3				// 3 cases
