@@ -128,11 +128,6 @@ static void nb_clear(int case_id){
     }
 }
 
-{
-    /* TODO: implement the tool above and remove this placeholder notice. */
-    MessageBoxA(context->parent,
-                "This investigator tool is available to claim. The baseline game is playable.",
-                "Investigator's notebook", MB_OK | MB_ICONINFORMATION);
 /* DIALOG PROCEDURE */
 
 // WINDOW event handler
@@ -302,3 +297,46 @@ static void build_notebook_template(BYTE *buf, size_t buf_size, const WCHAR *tit
     } // No alignment needed at end 
 }
 
+/* ENTRY POINT */
+
+void tle_feature_notebook(const TleFeatureContext *context) {
+    if (!context || !context->game || !context->game->active_case) {
+        MessageBoxW(context->parent, L"No active case.", L"Notebook", MB_OK | MB_ICONWARNING);
+        return;
+    }
+
+    HWND parent = context->parent;
+    int case_id = context->game->active_case->id;
+
+    // Build window title: "Case Title - Notebook"
+    WCHAR title[128];
+    const char *case_title = context->game->active_case->title;
+    if (case_title) {
+        MultiByteToWideChar(CP_UTF8, 0, case_title, -1, title, 128);
+        size_t len = wcslen(title);
+        if (len + 12 < 128) {
+            wcscpy(title + len, L" - Notebook");
+        }
+    } else wcscpy(title, L"Investigator's Notebook");
+    
+
+    // Allocate buffer for dialog template
+    size_t buf_size = 4096;
+    BYTE *buf = (BYTE *)malloc(buf_size);
+    if (!buf) {
+        MessageBoxW(parent, L"Failed to allocate dialog template.", L"Notebook", MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    build_notebook_template(buf, buf_size, title);
+
+    DialogBoxIndirectParamW(
+        GetModuleHandleW(NULL),
+        (DLGTEMPLATE *)buf,
+        parent,
+        NotebookDlgProc,
+        (LPARAM)case_id
+    );
+
+    free(buf);
+}
