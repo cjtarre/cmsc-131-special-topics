@@ -36,7 +36,7 @@
 #include <string.h>
 
 #define SEARCH_W 660
-#define SEARCH_H 478
+#define SEARCH_H 516
 #define MARGIN 14
 #define GAP 10
 
@@ -46,9 +46,12 @@
 #define ID_CLOSE 104
 #define ID_QUERY 105
 #define ID_QUERY_LABEL 106
+#define ID_KIND 107
+#define ID_KIND_LABEL 108
 
 #define QUERY_Y MARGIN
-#define LIST_Y (QUERY_Y + 28 + GAP)
+#define KIND_Y (QUERY_Y + 28 + GAP)
+#define LIST_Y (KIND_Y + 28 + GAP)
 #define STATUS_Y (LIST_Y + 180 + GAP)
 #define PREVIEW_Y (STATUS_Y + 22 + GAP)
 
@@ -65,12 +68,15 @@ typedef struct {
     HWND preview;
     HWND status;
     HWND query;
+    HWND kind;
     HBRUSH bg_brush;
     HBRUSH panel_brush;
     HFONT font;
     const TleCaseInfo *case_info;
     int reveal_unlocked;
     int shown;
+    /* 0 = all kinds; 1-3 mirror TleRecordKind. */
+    int kind_filter;
     char query_text[256];
 } SearchState;
 
@@ -118,8 +124,8 @@ static void show_available_status(SearchState *st)
 {
     char msg[96];
     if (st->shown == 0) {
-        snprintf(msg, sizeof(msg), st->query_text[0]
-                 ? "No clues match your search."
+        snprintf(msg, sizeof(msg), (st->query_text[0] || st->kind_filter)
+                 ? "No clues match the current filters."
                  : "No clues are available in this case yet.");
     } else {
         snprintf(msg, sizeof(msg),
@@ -170,6 +176,9 @@ static void refresh_results(SearchState *st)
         if (!card) {
             continue;
         }
+        if (st->kind_filter != 0 && card->record.kind != st->kind_filter) {
+            continue;
+        }
         if (!find_ci(card->title, st->query_text) &&
             !find_ci(card->text, st->query_text)) {
             continue;
@@ -217,6 +226,22 @@ static LRESULT CALLBACK search_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
                                     MARGIN + 60 + GAP, QUERY_Y,
                                     SEARCH_W - 2 * MARGIN - 60 - GAP, 28,
                                     window, (HMENU)(LONG_PTR)ID_QUERY, cs->hInstance, NULL);
+        HWND kind_label = CreateWindowExA(0, "STATIC", "Record kind",
+                                          WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
+                                          MARGIN, KIND_Y, 90, 28,
+                                          window, (HMENU)(LONG_PTR)ID_KIND_LABEL,
+                                          cs->hInstance, NULL);
+        st->kind = CreateWindowExA(0, "COMBOBOX", "",
+                                   WS_CHILD | WS_VISIBLE | WS_TABSTOP |
+                                   CBS_DROPDOWNLIST | WS_VSCROLL,
+                                   MARGIN + 90 + GAP, KIND_Y, 190, 120,
+                                   window, (HMENU)(LONG_PTR)ID_KIND, cs->hInstance, NULL);
+        SendMessageA(st->kind, CB_ADDSTRING, 0, (LPARAM)"All records");
+        SendMessageA(st->kind, CB_ADDSTRING, 0, (LPARAM)"Presence");
+        SendMessageA(st->kind, CB_ADDSTRING, 0, (LPARAM)"Entry");
+        SendMessageA(st->kind, CB_ADDSTRING, 0, (LPARAM)"Identity");
+        SendMessageA(st->kind, CB_SETCURSEL, 0, 0);
+        st->kind_filter = 0;
         st->list = CreateWindowExA(0, "LISTBOX", "",
                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL |
                                    WS_BORDER | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
@@ -241,6 +266,8 @@ static LRESULT CALLBACK search_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
                                             cs->hInstance, NULL);
         set_font(query_label, st->font);
         set_font(st->query, st->font);
+        set_font(kind_label, st->font);
+        set_font(st->kind, st->font);
         set_font(st->list, st->font);
         set_font(st->status, st->font);
         set_font(st->preview, st->font);
@@ -256,6 +283,12 @@ static LRESULT CALLBACK search_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_CTLCOLORSTATIC: {
         HDC hdc = (HDC)wp;
+        if (GetDlgCtrlID((HWND)lp) == ID_KIND) {
+            /* Drop-down list combos paint their closed face as a static field. */
+            SetBkColor(hdc, C_PANEL);
+            SetTextColor(hdc, C_WHITE);
+            return (LRESULT)st->panel_brush;
+        }
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, GetDlgCtrlID((HWND)lp) == ID_STATUS ? C_MUTED : C_WHITE);
         return (LRESULT)st->bg_brush;
@@ -269,6 +302,11 @@ static LRESULT CALLBACK search_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_COMMAND:
         if (HIWORD(wp) == EN_CHANGE && LOWORD(wp) == ID_QUERY) {
+            refresh_results(st);
+            return 0;
+        }
+        if (HIWORD(wp) == CBN_SELCHANGE && LOWORD(wp) == ID_KIND) {
+            st->kind_filter = (int)SendMessageA(st->kind, CB_GETCURSEL, 0, 0);
             refresh_results(st);
             return 0;
         }
