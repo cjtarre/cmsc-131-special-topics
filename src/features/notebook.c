@@ -49,6 +49,80 @@ typedef struct {
 // declare fixed # of notebooks
 static NotebookEntry s_notes[TLE_MAX_CASES] = {0};
 
+/* HELPERS */ 
+
+// fetch entry for a case; creates entry if NULL
+// returns the pointer to said entry
+static NotebookEntry *nb_fetch(int case_id) {
+	return case_id < 1 || case_id > TLE_MAX_CASES
+		? NULL 
+		: &s_notes[case_id - 1];
+}
+
+
+// checks if entry has content
+// returns 1 (true) or 0 (false)
+static int nb_has_content(int case_id) {
+    NotebookEntry *entry = nb_fetch(case_id);
+    return 
+		entry && 						// entry exists
+		entry->text && 					// text content exists
+		entry->text[0] != L'\0';		// string not empty (is not null term)
+}
+
+
+// fill EDIT window with text content from entry
+static void nb_load_edit(HWND edit, int case_id) {
+    NotebookEntry *entry = nb_fetch(case_id);
+
+	SetWindowTextW(
+		edit, 
+		entry && entry->text 
+			? entry->text
+			: L""
+		)
+}
+
+// save content from EDIT window to entry
+static int nb_save_edit(HWND edit, int case_id){
+    
+	// get entry
+	NotebookEntry *entry = nb_fetch(case_id);
+    if (!entry)	return 0;
+
+    int len = GetWindowTextLengthW(edit);
+    if (len < 0) return 0;
+
+    size_t needed = (size_t)len + 1; 	// +1 for null terminator
+
+	// check if need to allocate memory
+    if (needed > entry->capacity) {
+        wchar_t *new_text = (wchar_t *)realloc(entry->text, needed * sizeof(wchar_t));
+
+		// exit on allocation failed
+        if (!new_text) return 0;
+
+		// update buffer pointer and capacity
+        entry->text = new_text;
+        entry->capacity = needed;
+    }
+
+	// update entry with new content
+    if (len > 0) GetWindowTextW(edit, entry->text, len + 1);
+    else if (entry->text) entry->text[0] = L'\0';
+    return 1;
+}
+
+// free memory + data used by entry
+static void nb_clear(int case_id){
+    NotebookEntry *entry = nb_fetch(case_id);
+    if (entry && entry->text) {
+        free(entry->text);
+        entry->text = NULL;
+        entry->capacity = 0;
+    }
+}
+
 {
     /* TODO: implement the tool above and remove this placeholder notice. */
     MessageBoxA(context->parent,
