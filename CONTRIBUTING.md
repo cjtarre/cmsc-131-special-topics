@@ -107,12 +107,12 @@ Read context->game->active_case->content. Use tle_case_evidence with the current
 reveal state, so hidden evidence never appears in results. Keep filtering local to
 your window; the main archive and stored links must continue to work.
 
-- [ ] Empty query shows all available clues.
-- [ ] Search is case-insensitive for the ASCII case text and works with no matches.
-- [ ] Changing the filter refreshes the results.
-- [ ] Hidden clues become searchable only after their reveal.
-- [ ] Selecting a result shows the matching record, not a stale list position.
-- [ ] Opening/closing search never changes stored links or the accusation.
+- [x] Empty query shows all available clues.
+- [x] Search is case-insensitive for the ASCII case text and works with no matches.
+- [x] Changing the filter refreshes the results.
+- [x] Hidden clues become searchable only after their reveal.
+- [x] Selecting a result shows the matching record, not a stale list position.
+- [x] Opening/closing search never changes stored links or the accusation.
 
 ## Investigator's notebook
 
@@ -136,12 +136,12 @@ Use the read-only game context to identify the case. Store note text in your own
 module and handle its buffer/allocation safely. The notes window can be modal to
 avoid case switches while it is open. The game never grades personal notes.
 
-- [ ] Typed notes remain when the window is reopened.
-- [ ] Each case has its own notes.
-- [ ] Clear asks before discarding nonempty notes.
-- [ ] Long text is handled without truncation or memory errors.
-- [ ] Notes never alter case records or reveal flags.
-- [ ] Closing the window returns to the investigation.
+- [x] Typed notes remain when the window is reopened.
+- [x] Each case has its own notes.
+- [x] Clear asks before discarding nonempty notes.
+- [x] Long text is handled without truncation or memory errors.
+- [x] Notes never alter case records or reveal flags.
+- [x] Closing the window returns to the investigation.
 
 ## Display settings
 
@@ -165,12 +165,12 @@ The callback keeps the actual game state. Rebuilding controls can reset temporar
 list selections; include this in your manual tests and preserve draft selections
 if you add immediate previews. A simple Apply-and-close dialog is a good start.
 
-- [ ] Apply changes the baseline text and background contrast.
-- [ ] Cancel leaves the previous settings active.
-- [ ] Applying twice does not leak fonts or brushes.
-- [ ] Evidence details and reports stay readable and scroll when needed.
-- [ ] Stored links, unlocked clues, and the submitted report remain intact.
-- [ ] Default settings can be restored.
+- [x] Apply changes the baseline text and background contrast.
+- [x] Cancel leaves the previous settings active.
+- [x] Applying twice does not leak fonts or brushes.
+- [x] Evidence details and reports stay readable and scroll when needed.
+- [x] Stored links, unlocked clues, and the submitted report remain intact.
+- [x] Default settings can be restored.
 
 ## Investigation timer
 
@@ -194,12 +194,12 @@ A modal timer window is acceptable. If it updates through a WM_TIMER handler,
 create and destroy that timer with your window. Copy the needed context fields;
 the passed context pointer belongs to the caller's stack.
 
-- [ ] Elapsed time advances accurately across refreshes.
-- [ ] Pause freezes the display and Resume excludes the paused interval.
-- [ ] Opening the timer again continues the same session.
-- [ ] A new session resets the elapsed time.
-- [ ] Window closure cleans up any Windows timer.
-- [ ] Timing has no effect on clues, scores, or case progression.
+- [x] Elapsed time advances accurately across refreshes.
+- [x] Pause freezes the display and Resume excludes the paused interval.
+- [x] Opening the timer again continues the same session.
+- [x] A new session resets the elapsed time.
+- [x] Window closure cleans up any Windows timer.
+- [x] Timing has no effect on clues, scores, or case progression.
 
 ## Before opening a pull request
 
