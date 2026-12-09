@@ -35,6 +35,20 @@
 */
 
 void tle_feature_notebook(const TleFeatureContext *context)
+
+/* STRUCTS */
+
+#define TLE_MAX_CASES 3				// 3 cases
+
+typedef struct {
+    int case_id;                    // cases 1-3
+    wchar_t *text;                  // text content; NULL = empty
+    size_t capacity;                // allocated memory (includes terminator)
+} NotebookEntry;
+
+// declare fixed # of notebooks
+static NotebookEntry s_notes[TLE_MAX_CASES] = {0};
+
 {
     /* TODO: implement the tool above and remove this placeholder notice. */
     MessageBoxA(context->parent,
