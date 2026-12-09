@@ -33,13 +33,29 @@
    while paused, and start a fresh investigation. No time-based penalty.
 */
 #include <stdio.h>
+#include <windowsx.h>
 
 #define TIMER_WINDOW_CLASS "TleInvestigationTimerWindow"
 #define TIMER_REFRESH_ID 1
-#define TIMER_REFRESH_MS 250
-#define TIMER_PAUSE_BUTTON 1001
-#define TIMER_CLOSE_BUTTON 1002
-#define TIMER_DISPLAY 1003
+#define TIMER_REFRESH_MS 50
+#define TIMER_WINDOW_WIDTH 440
+#define TIMER_WINDOW_HEIGHT 300
+
+#define TIMER_BG RGB(17, 23, 25)
+#define TIMER_PANEL RGB(30, 41, 44)
+#define TIMER_PANEL_ACCENT RGB(36, 48, 52)
+#define TIMER_EDGE RGB(53, 68, 70)
+#define TIMER_GOLD RGB(211, 178, 124)
+#define TIMER_WHITE RGB(243, 239, 231)
+#define TIMER_MUTED RGB(163, 177, 176)
+#define TIMER_INK RGB(40, 43, 42)
+
+#define TIMER_PAUSE_LEFT 24
+#define TIMER_PAUSE_RIGHT 204
+#define TIMER_DONE_LEFT 220
+#define TIMER_DONE_RIGHT 396
+#define TIMER_BUTTON_TOP 211
+#define TIMER_BUTTON_BOTTOM 255
 
 typedef struct {
     uint64_t session_id;
@@ -51,6 +67,39 @@ typedef struct {
 } TleTimerState;
 
 static TleTimerState timer_state;
+
+static void timer_draw_text(HDC dc, const wchar_t *text, RECT area,
+                            int size, int bold, COLORREF color, UINT flags)
+{
+    HFONT font = CreateFontW(-size, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL,
+                             FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+    HGDIOBJ old_font = SelectObject(dc, font);
+
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, color);
+    DrawTextW(dc, text, -1, &area, flags | DT_NOPREFIX);
+
+    SelectObject(dc, old_font);
+    DeleteObject(font);
+}
+
+static void timer_draw_round_rect(HDC dc, RECT area, COLORREF fill,
+                                  COLORREF edge, int radius)
+{
+    HBRUSH brush = CreateSolidBrush(fill);
+    HPEN pen = CreatePen(PS_SOLID, 1, edge);
+    HGDIOBJ old_brush = SelectObject(dc, brush);
+    HGDIOBJ old_pen = SelectObject(dc, pen);
+
+    RoundRect(dc, area.left, area.top, area.right, area.bottom, radius, radius);
+
+    SelectObject(dc, old_brush);
+    SelectObject(dc, old_pen);
+    DeleteObject(brush);
+    DeleteObject(pen);
+}
 
 static uint64_t timer_elapsed_ms(void)
 {
@@ -66,16 +115,72 @@ static uint64_t timer_elapsed_ms(void)
 
 static void timer_refresh(HWND window)
 {
-    char text[64];
-    uint64_t elapsed_seconds = timer_elapsed_ms() / 1000;
-    unsigned long long minutes = (unsigned long long)(elapsed_seconds / 60);
-    unsigned long long seconds = (unsigned long long)(elapsed_seconds % 60);
-    HWND display = GetDlgItem(window, TIMER_DISPLAY);
-    HWND pause_button = GetDlgItem(window, TIMER_PAUSE_BUTTON);
+    InvalidateRect(window, NULL, FALSE);
+}
 
-    (void)snprintf(text, sizeof(text), "Elapsed: %llu:%02llu", minutes, seconds);
-    SetWindowTextA(display, text);
-    SetWindowTextA(pause_button, timer_state.paused ? "Resume" : "Pause");
+static void timer_paint(HWND window)
+{
+    PAINTSTRUCT paint;
+    HDC dc = BeginPaint(window, &paint);
+    RECT client;
+    RECT text_area;
+    RECT panel = { 24, 104, 396, 195 };
+    RECT pause_button = {
+        TIMER_PAUSE_LEFT, TIMER_BUTTON_TOP,
+        TIMER_PAUSE_RIGHT, TIMER_BUTTON_BOTTOM
+    };
+    RECT done_button = {
+        TIMER_DONE_LEFT, TIMER_BUTTON_TOP,
+        TIMER_DONE_RIGHT, TIMER_BUTTON_BOTTOM
+    };
+    HBRUSH background;
+    wchar_t time_text[64];
+    uint64_t elapsed_ms = timer_elapsed_ms();
+    unsigned long long minutes = (unsigned long long)(elapsed_ms / 60000);
+    unsigned long long seconds = (unsigned long long)((elapsed_ms / 1000) % 60);
+    unsigned long long milliseconds = (unsigned long long)(elapsed_ms % 1000);
+
+    GetClientRect(window, &client);
+    background = CreateSolidBrush(TIMER_BG);
+    FillRect(dc, &client, background);
+    DeleteObject(background);
+
+    text_area = (RECT){ 24, 17, 396, 36 };
+    timer_draw_text(dc, L"INVESTIGATION TOOLS", text_area, 11, 1,
+                    TIMER_GOLD, DT_LEFT | DT_SINGLELINE);
+
+    text_area = (RECT){ 24, 39, 396, 69 };
+    timer_draw_text(dc, L"Investigation timer", text_area, 22, 1,
+                    TIMER_WHITE, DT_LEFT | DT_SINGLELINE);
+
+    text_area = (RECT){ 24, 74, 396, 92 };
+    timer_draw_text(dc, L"PERSONAL SESSION TRACKER", text_area, 10, 0,
+                    TIMER_MUTED, DT_LEFT | DT_SINGLELINE);
+
+    timer_draw_round_rect(dc, panel, TIMER_PANEL, TIMER_EDGE, 10);
+
+    text_area = (RECT){ 44, 116, 376, 135 };
+    timer_draw_text(dc, L"ELAPSED INVESTIGATION TIME", text_area, 11, 1,
+                    TIMER_GOLD, DT_LEFT | DT_SINGLELINE);
+
+    (void)swprintf(time_text, sizeof(time_text) / sizeof(time_text[0]),
+                   L"%llu:%02llu.%03llu", minutes, seconds, milliseconds);
+    text_area = (RECT){ 44, 137, 376, 178 };
+    timer_draw_text(dc, time_text, text_area, 30, 1,
+                    TIMER_WHITE, DT_LEFT | DT_SINGLELINE);
+
+    timer_draw_round_rect(dc, pause_button, TIMER_GOLD, TIMER_GOLD, 8);
+    text_area = pause_button;
+    timer_draw_text(dc, timer_state.paused ? L"Resume" : L"Pause",
+                    text_area, 14, 1, TIMER_INK,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    timer_draw_round_rect(dc, done_button, TIMER_PANEL_ACCENT, TIMER_EDGE, 8);
+    text_area = done_button;
+    timer_draw_text(dc, L"Done", text_area, 14, 1, TIMER_WHITE,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    EndPaint(window, &paint);
 }
 
 static void timer_pause_or_resume(void)
@@ -105,37 +210,44 @@ static LRESULT CALLBACK timer_window_proc(HWND window, UINT message,
 {
     switch (message) {
     case WM_CREATE:
-        if (!CreateWindowExA(0, "STATIC", "Elapsed: 0:00",
-                             WS_CHILD | WS_VISIBLE | SS_CENTER,
-                             20, 20, 260, 32, window,
-                             (HMENU)(INT_PTR)TIMER_DISPLAY,
-                             GetModuleHandleA(NULL), NULL)
-            || !CreateWindowExA(0, "BUTTON", "Pause",
-                                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                                48, 72, 90, 30, window,
-                                (HMENU)(INT_PTR)TIMER_PAUSE_BUTTON,
-                                GetModuleHandleA(NULL), NULL)
-            || !CreateWindowExA(0, "BUTTON", "Close",
-                                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-                                162, 72, 90, 30, window,
-                                (HMENU)(INT_PTR)TIMER_CLOSE_BUTTON,
-                                GetModuleHandleA(NULL), NULL)
-            || !SetTimer(window, TIMER_REFRESH_ID, TIMER_REFRESH_MS, NULL)) {
+        if (!SetTimer(window, TIMER_REFRESH_ID, TIMER_REFRESH_MS, NULL)) {
             return -1;
         }
-        timer_refresh(window);
         return 0;
 
-    case WM_COMMAND:
-        if (LOWORD(w_param) == TIMER_PAUSE_BUTTON
-            && HIWORD(w_param) == BN_CLICKED) {
+    case WM_PAINT:
+        timer_paint(window);
+        return 0;
+
+    case WM_ERASEBKGND:
+        return 1;
+
+    case WM_LBUTTONUP: {
+        int x = GET_X_LPARAM(l_param);
+        int y = GET_Y_LPARAM(l_param);
+
+        if (x >= TIMER_PAUSE_LEFT && x <= TIMER_PAUSE_RIGHT
+            && y >= TIMER_BUTTON_TOP && y <= TIMER_BUTTON_BOTTOM) {
             timer_pause_or_resume();
             timer_refresh(window);
             return 0;
         }
-        if (LOWORD(w_param) == TIMER_CLOSE_BUTTON
-            && HIWORD(w_param) == BN_CLICKED) {
+        if (x >= TIMER_DONE_LEFT && x <= TIMER_DONE_RIGHT
+            && y >= TIMER_BUTTON_TOP && y <= TIMER_BUTTON_BOTTOM) {
             DestroyWindow(window);
+            return 0;
+        }
+        return 0;
+    }
+
+    case WM_KEYDOWN:
+        if (w_param == VK_ESCAPE) {
+            DestroyWindow(window);
+            return 0;
+        }
+        if (w_param == VK_SPACE) {
+            timer_pause_or_resume();
+            timer_refresh(window);
             return 0;
         }
         break;
@@ -202,7 +314,8 @@ static void timer_show_window(HWND parent)
     window = CreateWindowExA(WS_EX_DLGMODALFRAME, TIMER_WINDOW_CLASS,
                              "Investigation timer",
                              WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                             CW_USEDEFAULT, CW_USEDEFAULT, 316, 154,
+                             CW_USEDEFAULT, CW_USEDEFAULT,
+                             TIMER_WINDOW_WIDTH, TIMER_WINDOW_HEIGHT,
                              parent, NULL, GetModuleHandleA(NULL), NULL);
     if (!window) {
         MessageBoxA(parent, "Could not open the timer window.",
@@ -228,10 +341,8 @@ static void timer_show_window(HWND parent)
             break;
         }
 
-        if (!IsDialogMessageA(window, &message)) {
-            TranslateMessage(&message);
-            DispatchMessageA(&message);
-        }
+        TranslateMessage(&message);
+        DispatchMessageA(&message);
     }
 
     if (parent && parent_was_enabled) {
