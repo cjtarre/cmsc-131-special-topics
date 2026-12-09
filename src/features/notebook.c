@@ -49,6 +49,11 @@ typedef struct {
 // declare fixed # of notebooks
 static NotebookEntry s_notes[TLE_MAX_CASES] = {0};
 
+// fixed constants per operation
+#define IDC_EDIT_NOTES   1001
+#define IDC_BTN_CLEAR    1002
+#define IDC_BTN_CLOSE    1003
+
 /* HELPERS */ 
 
 // fetch entry for a case; creates entry if NULL
