@@ -22,6 +22,7 @@
 #define MAX_HITS 180
 #define FOLDER_TIMER 1
 #define STAMP_TIMER 2
+#define INVESTIGATION_TICK 3
 
 typedef struct { RECT bounds; int action; } Hit;
 static Hit hits[MAX_HITS];
@@ -43,6 +44,12 @@ static const COLORREF C_MINT=RGB(147,203,181);
 static const COLORREF C_PAPER=RGB(236,228,212), C_INK=RGB(40,43,42);
 static const COLORREF C_FOLDER=RGB(142,111,68), C_FOLDER_LIGHT=RGB(169,134,83);
 static int high_contrast;
+static HICON game_small_icon,game_large_icon;
+static int hint_open;
+#if TLE_FEATURE_DISPLAY
+static int display_open,display_dropdown;
+static TleDisplayDraft display_draft;
+#endif
 /* Cache by case and person, not just person ID. ID 0 is a UI-only victim slot. */
 #define PORTRAIT_CASE_COUNT 3
 #define PORTRAIT_PERSON_COUNT 4
@@ -65,6 +72,7 @@ static enum LinkStep link_step=LINK_EVIDENCE;
 static int evidence_chosen,statement_chosen,interpretation_chosen;
 static TleLink last_saved_link;
 static int last_saved_valid;
+static int editing_from_findings;
 static int selected[TLE_MAX_LINKS];
 static int report_scroll,report_max;
 static int32_t dialogue_person_id;
@@ -86,13 +94,14 @@ enum Action {
  A_INVESTIGATE,A_ANALYSIS,A_SUSPECTS,A_RESPONSE,A_ACCUSATION,A_REPORT,A_HELP,A_HINT,
  A_UNAVAILABLE,A_OPEN_REPORT,A_WIZARD_NEXT,A_WIZARD_BACK,A_NEW_LINK,A_ANALYZE_RECORD,A_EDIT_LINK,A_SAVE_LINK,A_ASK,A_MANAGE,A_REMOVE,A_EXPORT,A_EPREV,A_ENEXT,
  A_CPREV,A_CNEXT,A_LPREV,A_LNEXT,A_RUP,A_RDOWN,A_SEARCH,A_NOTEBOOK,A_DISPLAY,A_TIMER,
- A_ENDING,A_RETRY,A_COMPARE_ACCOUNT,A_REVISE_SAVED,A_MEET_OTHERS,A_QPREV,A_QNEXT,A_EVIDENCE_VIEW,A_ENDING_NEXT,A_ENDING_BACK,A_ENDING_REPLAY,
+ A_DISPLAY_X,A_DISPLAY_CANCEL,A_DISPLAY_APPLY,A_DISPLAY_DEFAULTS,A_DISPLAY_CONTRAST,A_DISPLAY_SIZE,A_DISPLAY_SMALL,A_DISPLAY_NORMAL,A_DISPLAY_LARGE,A_HINT_X,A_HINT_CLOSE,A_TIMER_PAUSE,A_ENDING,A_RETRY,A_COMPARE_ACCOUNT,A_REVISE_SAVED,A_MEET_OTHERS,A_QPREV,A_QNEXT,A_EVIDENCE_VIEW,A_ENDING_NEXT,A_ENDING_BACK,A_ENDING_REPLAY,
  A_EVIDENCE_BASE=1000,A_CLAIM_BASE=2000,A_INTERPRET_BASE=3000,
  A_SUSPECT_BASE=4000,A_LINK_BASE=5000,A_CASE_BASE=6000,A_QUESTION_BASE=7000,A_TOPIC_BASE=8000,
- A_STORY_PERSON_BASE=9000,A_STORY_QUESTION_BASE=9100
+ A_DISPLAY_PIXEL_BASE=10000,A_STORY_PERSON_BASE=9000,A_STORY_QUESTION_BASE=9100
 };
 static const wchar_t *interp_names[]={L"SUPPORTS",L"CONTRADICTS",L"INSUFFICIENT"};
 static void refresh(void);
+static void apply_display(int size,int contrast);
 static void change_view(enum View next);
 static void action(int a);
 static int32_t followup_person_id(void);
@@ -346,8 +355,12 @@ static const wchar_t *case_heading(void){
 /* ------------ Win32/GDI drawing primitives ------------ */
 static COLORREF color_for(COLORREF c){
  if(!high_contrast)return c;
- if(c==C_INK)return RGB(0,0,0);
- if(c==C_PAPER || c==C_WHITE || c==C_MUTED || c==C_GOLD || c==C_MINT)return RGB(255,255,255);
+ if(c==C_INK || c==C_BG)return RGB(0,0,0);
+ if(c==C_SIDE || c==C_TOP)return RGB(18,18,18);
+ if(c==C_PANEL)return RGB(32,32,32);
+ if(c==C_PANEL2)return RGB(48,48,48);
+ if(c==C_GOLD)return RGB(255,230,0);
+ if(c==C_EDGE || c==C_PAPER || c==C_WHITE || c==C_MUTED || c==C_MINT)return RGB(255,255,255);
  return RGB(0,0,0);
 }
 static void rect(int x,int y,int w,int h,COLORREF color,int rad) {
@@ -368,7 +381,7 @@ static void shadow(int x,int y,int w,int h,int rad,int depth){
  rect(x+2,y+depth,w+1,h+1,RGB(9,13,15),rad+1);
 }
 static void border(int x,int y,int w,int h,COLORREF color,int rad) {
-  color=high_contrast?RGB(255,255,255):color;
+  color=high_contrast?color_for(color==C_GOLD?C_GOLD:C_WHITE):color;
   HPEN pen=CreatePen(PS_SOLID,1,color);
   HGDIOBJ op=SelectObject(dc,pen),ob=SelectObject(dc,GetStockObject(NULL_BRUSH));
   if(rad>0) RoundRect(dc,x,y,x+w,y+h,rad,rad);
@@ -445,7 +458,7 @@ static void button_caption(int x,int y,int w,int h,const wchar_t *s,int size,int
  text(x+c.padding,y+(h-c.height)/2,w-2*c.padding,c.height,s,c.size,bold,color,DT_CENTER|c.flags);
 }
 static void button(int x,int y,int w,int h,const wchar_t*s,int action,int primary){
-  COLORREF bg=primary?C_GOLD:C_PANEL2;
+  COLORREF bg=primary?(high_contrast?C_PAPER:C_GOLD):C_PANEL2;
   if(primary)shadow(x,y,w,h,10,3);
   rect(x,y,w,h,bg,10);
   if(!primary)border(x,y,w,h,C_EDGE,10);
@@ -551,16 +564,32 @@ static int draw_evidence_asset(HBITMAP image,int x,int y,int w,int h){
  if(!source)return 0;
  HGDIOBJ old=SelectObject(source,image);
  if(!old || old==HGDI_ERROR){DeleteDC(source);return 0;}
- int previous=SetStretchBltMode(dc,HALFTONE);
- BOOL drawn=StretchBlt(dc,x+(w-dw)/2,y+(h-dh)/2,dw,dh,source,0,0,info.bmWidth,info.bmHeight,SRCCOPY);
- if(previous)SetStretchBltMode(dc,previous);
+ int left=x+(w-dw)/2,top=y+(h-dh)/2;
+ /* Clip in logical coordinates so corners follow the same viewport scaling
+    as the bitmap. Keep the complete source image and its authored records. */
+ int saved=SaveDC(dc);
+ if(!saved){SelectObject(source,old);DeleteDC(source);return 0;}
+ int radius=18;
+ if(radius>dw)radius=dw;
+ if(radius>dh)radius=dh;
+ int clipped=BeginPath(dc) && RoundRect(dc,left,top,left+dw,top+dh,radius,radius) &&
+             EndPath(dc) && SelectClipPath(dc,RGN_AND);
+ if(!clipped){
+  AbortPath(dc);RestoreDC(dc,saved);SelectObject(source,old);DeleteDC(source);return 0;
+ }
+ SetStretchBltMode(dc,HALFTONE);
+ SetBrushOrgEx(dc,0,0,NULL);
+ BOOL drawn=StretchBlt(dc,left,top,dw,dh,source,0,0,info.bmWidth,info.bmHeight,SRCCOPY);
+ RestoreDC(dc,saved);
  SelectObject(source,old);DeleteDC(source);
+ if(drawn)border(left,top,dw,dh,C_EDGE,radius);
  return drawn!=0;
 }
 static void draw_character_portrait(int x,int y,int w,int h,int case_id,int32_t person_id){
  if(w>=110 && h>=100)shadow(x,y,w,h,0,3);
  rect(x,y,w,h,C_PANEL2,0);
- HBITMAP image=!high_contrast?portrait_bitmap(case_id,person_id):NULL;
+ /* Contrast changes the frame and text, never removes character identity. */
+ HBITMAP image=portrait_bitmap(case_id,person_id);
  BITMAP info={0};
  if(image && GetObjectW(image,(int)sizeof(info),&info)==(int)sizeof(info) && info.bmWidth>0 && info.bmHeight>0){
   HDC source=CreateCompatibleDC(dc);
@@ -579,7 +608,7 @@ static void draw_character_portrait(int x,int y,int w,int h,int case_id,int32_t 
    }else DeleteDC(source);
   }
  }
- /* Neutral fallback for missing files and high contrast mode. */
+ /* Neutral fallback only when the portrait cannot be loaded or drawn. */
  int unit=w<h?w:h;
  HBRUSH brush=CreateSolidBrush(color_for(C_MUTED));
  HGDIOBJ old_brush=SelectObject(dc,brush),old_pen=SelectObject(dc,GetStockObject(NULL_PEN));
@@ -630,13 +659,15 @@ static void toolbar_button(int x,int y,int w,const wchar_t *s,int action,int ena
 static void select_row(int x,int y,int w,int h,const wchar_t*s,int active,int action){
   rect(x,y,w,h,active?C_PANEL2:C_PANEL,9);
   border(x,y,w,h,active?C_GOLD:C_EDGE,9);
-  HBRUSH brush=CreateSolidBrush(active?C_GOLD:C_PANEL);
-  HPEN pen=CreatePen(PS_SOLID,2,active?C_GOLD:C_MUTED);
+  HBRUSH brush=CreateSolidBrush(color_for(active?C_GOLD:C_PANEL));
+  HPEN pen=CreatePen(PS_SOLID,2,color_for(active?C_GOLD:C_MUTED));
   HGDIOBJ ob=SelectObject(dc,brush),op=SelectObject(dc,pen);
   Ellipse(dc,x+18,y+h/2-9,x+36,y+h/2+9);
   SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(brush);DeleteObject(pen);
   if(active)rect(x+23,y+h/2-4,8,8,C_BG,8);
-  centered_body(x+52,y+4,w-62,h-8,s,15,active,C_WHITE);
+  int tagged=high_contrast && active && w>=300 && h>=50;
+  centered_body(x+52,y+4,w-62-(tagged?85:0),h-8,s,15,active,C_WHITE);
+  if(tagged)text(x+w-84,y+4,77,h-8,L"SELECTED",10,1,C_GOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
   add_hit(x,y,w,h,action);
 }
 static void checkbox_row(int x,int y,int w,const wchar_t*s,int checked,int action){
@@ -655,6 +686,39 @@ static void header(const wchar_t*right){
   rect(37,27,5,32,C_GOLD,2);
   title(54,28,300,L"THE LAST ENTRY",23);
   text(370,34,560,25,L"PRIVATE INVESTIGATION DESK  /  CAMPUS ARCHIVE",13,1,C_MUTED,DT_LEFT);
+#if TLE_FEATURE_TIMER
+  TleFeatureContext timer_context={hwnd,&game,session_id,started_ms,apply_display};
+  uint64_t elapsed=0;int paused=0;
+  int visible=content() && tle_timer_snapshot(&timer_context,&elapsed,&paused);
+  if(visible){
+    rect(370,18,455,51,C_TOP,0);
+    text(370,34,420,25,L"PRIVATE INVESTIGATION DESK",13,1,C_MUTED,DT_LEFT);
+    int case_height=wrapped_height(right,360,13,1);
+    if(case_height>52)case_height=52;
+    text(810,18+(52-case_height)/2,360,case_height,right,13,1,C_GOLD,DT_RIGHT|DT_WORDBREAK);
+    int finished=tle_timer_finished(&timer_context);
+    wchar_t clock_text[80];uint64_t seconds=elapsed/1000;
+    swprintf(clock_text,80,L"%ls  %02llu:%02llu",finished?L"SOLVED":paused?L"PAUSED":L"TIME",
+             (unsigned long long)(seconds/60),(unsigned long long)(seconds%60));
+    rect(1190,22,220,44,C_PANEL,44);border(1190,22,220,44,C_EDGE,44);
+    text(1205,22,147,44,clock_text,14,1,C_GOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    rect(1362,28,32,32,C_PANEL2,32);
+    /* Vector icons remain crisp at every window scale and need no assets. */
+    if(finished){
+      HPEN pen=CreatePen(PS_SOLID,2,color_for(C_MINT));HGDIOBJ old=SelectObject(dc,pen);
+      MoveToEx(dc,1370,44,NULL);LineTo(dc,1375,49);LineTo(dc,1386,38);
+      SelectObject(dc,old);DeleteObject(pen);
+    }else if(paused){
+      POINT triangle[3]={{1374,36},{1374,52},{1385,44}};
+      HBRUSH brush=CreateSolidBrush(color_for(C_GOLD));
+      HGDIOBJ old_brush=SelectObject(dc,brush),old_pen=SelectObject(dc,GetStockObject(NULL_PEN));
+      Polygon(dc,triangle,3);SelectObject(dc,old_pen);SelectObject(dc,old_brush);DeleteObject(brush);
+    }else{
+      rect(1373,37,4,14,C_GOLD,1);rect(1380,37,4,14,C_GOLD,1);
+    }
+    if(!finished && started_ms)add_hit(1358,24,40,40,A_TIMER_PAUSE);
+  }else
+#endif
   text(1040,34,360,25,right,13,1,C_GOLD,DT_RIGHT);
   add_hit(28,17,290,52,A_MENU);
 }
@@ -716,7 +780,14 @@ static void workspace(int active,const wchar_t*eyebrow,const wchar_t*heading,con
     button(22,758,106,34,L"Search",A_SEARCH,0);
     button(138,758,106,34,L"Notebook",A_NOTEBOOK,0);
     button(22,800,106,34,L"Display",A_DISPLAY,0);
+#if TLE_FEATURE_TIMER
+    TleFeatureContext timer_context={hwnd,&game,session_id,started_ms,apply_display};
+    int visible=tle_timer_snapshot(&timer_context,NULL,NULL);
+    button(138,800,106,34,visible?L"Hide Timer":L"Show Timer",A_TIMER,0);
+
+#else
     button(138,800,106,34,L"Timer",A_TIMER,0);
+#endif
   }
   headline(eyebrow,heading,desc);
 }
@@ -909,7 +980,7 @@ static int wizard_can_advance(void){
  return initial_interview_complete() && link_step==LINK_EVIDENCE && evidence_chosen && evidence_at((size_t)evidence)!=NULL;
 }
 static void wizard_steps(void){
- const wchar_t *names[]={L"01  EXAMINE RECORD",L"02  COMPARE AND SAVE"};
+ const wchar_t *names[]={editing_from_findings?L"SAVED RECORD":L"01  EXAMINE RECORD",editing_from_findings?L"EDIT FINDING":L"02  COMPARE AND SAVE"};
  const int xs[]={305,835};
  const int widths[]={506,573};
  int current=link_step==LINK_EVIDENCE?0:1;
@@ -925,7 +996,9 @@ static void draw_analysis(void){
  const wchar_t *hints[]={L"Select a record and examine the original evidence.",
   L"Choose a statement and decide how the record relates to it.",
   L"Your finding is filed. Continue with the investigation."};
- workspace(2,L"CASE FILE / EVIDENCE BOARD",headings[link_step],hints[link_step]);
+ workspace(2,editing_from_findings?L"MY FINDINGS / EDIT":L"CASE FILE / EVIDENCE BOARD",
+           editing_from_findings?L"Edit Your Finding":headings[link_step],
+           editing_from_findings?L"Review your saved comparison. Save changes or return to My Findings.":hints[link_step]);
  if(link_step!=LINK_SAVED)wizard_steps();
  if(link_step==LINK_EVIDENCE){
   card(305,336,506,400,L"AVAILABLE RECORDS");
@@ -963,9 +1036,9 @@ static void draw_analysis(void){
   label(305,646,1104,L"WHAT DOES THIS RECORD SHOW?");
   const wchar_t *choices[]={L"Supports",L"Contradicts",L"Inconclusive"};
   for(int i=0;i<3;i++)select_row(305+i*371,674,362,60,choices[i],interpretation_chosen && interpretation==i,A_INTERPRET_BASE+i);
-  button(305,803,240,52,L"BACK TO RECORDS",A_WIZARD_BACK,0);
-  if(wizard_ready())button(1109,803,300,52,L"SAVE FINDING",A_SAVE_LINK,1);
-  else toolbar_button(1109,805,300,L"SAVE FINDING",A_SAVE_LINK,0);
+  button(305,803,280,52,editing_from_findings?L"BACK TO MY FINDINGS":L"BACK TO RECORDS",A_WIZARD_BACK,0);
+  if(wizard_ready())button(1109,803,300,52,editing_from_findings?L"SAVE CHANGES":L"SAVE FINDING",A_SAVE_LINK,1);
+  else toolbar_button(1109,805,300,editing_from_findings?L"SAVE CHANGES":L"SAVE FINDING",A_SAVE_LINK,0);
  }else{
   const TleEvidenceCard *saved_e=last_saved_valid?tle_case_evidence(game.active_case,last_saved_link.evidence_id,game.reveal_unlocked):NULL;
   const TleClaimCard *saved_c=last_saved_valid?tle_case_claim(game.active_case,last_saved_link.claim_id,game.reveal_unlocked):NULL;
@@ -1289,7 +1362,16 @@ static void draw_closed_ending(void){
  size_t count=resolved_count(),total=tle_case_count();if(total>3)total=3;
  ending_texture();draw_stamp();
  text(218,291,1004,56,L"The truth is on record.",42,1,C_WHITE,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+#if TLE_FEATURE_TIMER
+ TleFeatureContext timer_context={hwnd,&game,session_id,started_ms,apply_display};
+ uint64_t elapsed=0;tle_timer_snapshot(&timer_context,&elapsed,NULL);
+ wchar_t completion[120];uint64_t seconds=elapsed/1000;
+ swprintf(completion,120,L"Investigation completed in %llum %02llus",
+          (unsigned long long)(seconds/60),(unsigned long long)(seconds%60));
+ text(218,350,1004,26,completion,16,1,C_MINT,DT_CENTER|DT_SINGLELINE);
+#else
  text(218,350,1004,26,L"INVESTIGATION COMPLETE / FINDINGS ACCEPTED",14,1,C_MINT,DT_CENTER|DT_SINGLELINE);
+#endif
  card(218,391,1004,264,L"FINAL DETERMINATION");
  draw_portrait(243,465,128,140,p);
  text(390,466,290,43,p?wide(p->name):L"Accused person",26,1,C_WHITE,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
@@ -1448,8 +1530,73 @@ static void change_view(enum View next){
  if(next==V_ACCUSATION){board_notice[0]=0;suspect=-1;for(size_t i=0;i<TLE_MAX_LINKS;i++)selected[i]=0;}
  refresh();
 }
+/* A small version of the intro memorandum: cream paper, red margin and ink
+   lines. Draw at icon size rather than shrinking unreadable document text. */
+static HICON memorandum_window_icon(int size){
+ if(size<1)return NULL;
+ HDC screen=GetDC(NULL),target=NULL,mask_dc=NULL;
+ HBITMAP color=NULL,mask=NULL;HICON icon=NULL;
+ if(!screen)return NULL;
+ target=CreateCompatibleDC(screen);mask_dc=CreateCompatibleDC(screen);
+ color=CreateCompatibleBitmap(screen,size,size);mask=CreateBitmap(size,size,1,1,NULL);
+ if(target && mask_dc && color && mask){
+  HGDIOBJ old_target=SelectObject(target,color),old_mask=SelectObject(mask_dc,mask);
+  if(old_target && old_target!=HGDI_ERROR && old_mask && old_mask!=HGDI_ERROR){
+   PatBlt(target,0,0,size,size,BLACKNESS);PatBlt(mask_dc,0,0,size,size,WHITENESS);
+   SetMapMode(target,MM_ANISOTROPIC);SetWindowExtEx(target,32,32,NULL);SetViewportExtEx(target,size,size,NULL);
+   SetMapMode(mask_dc,MM_ANISOTROPIC);SetWindowExtEx(mask_dc,32,32,NULL);SetViewportExtEx(mask_dc,size,size,NULL);
+   RECT paper={5,2,27,30};
+   HBRUSH brush=CreateSolidBrush(C_PAPER);FillRect(target,&paper,brush);DeleteObject(brush);
+   FillRect(mask_dc,&paper,(HBRUSH)GetStockObject(BLACK_BRUSH));
+   RECT margin={5,2,8,30};brush=CreateSolidBrush(RGB(174,111,90));FillRect(target,&margin,brush);DeleteObject(brush);
+   brush=CreateSolidBrush(C_INK);
+   RECT heading={11,7,24,10},line1={11,14,24,16},line2={11,19,24,21},line3={11,24,21,26};
+   FillRect(target,&heading,brush);FillRect(target,&line1,brush);FillRect(target,&line2,brush);FillRect(target,&line3,brush);DeleteObject(brush);
+   ICONINFO icon_info={0};icon_info.fIcon=TRUE;icon_info.hbmColor=color;icon_info.hbmMask=mask;
+   icon=CreateIconIndirect(&icon_info);
+  }
+  if(old_target && old_target!=HGDI_ERROR)SelectObject(target,old_target);
+  if(old_mask && old_mask!=HGDI_ERROR)SelectObject(mask_dc,old_mask);
+ }
+ if(color)DeleteObject(color);
+ if(mask)DeleteObject(mask);
+ if(target)DeleteDC(target);
+ if(mask_dc)DeleteDC(mask_dc);
+ ReleaseDC(NULL,screen);return icon;
+}
+static void set_game_icons(HWND window){
+ game_small_icon=memorandum_window_icon(GetSystemMetrics(SM_CXSMICON));
+ game_large_icon=memorandum_window_icon(GetSystemMetrics(SM_CXICON));
+ if(game_small_icon)SendMessageW(window,WM_SETICON,ICON_SMALL,(LPARAM)game_small_icon);
+ if(game_large_icon)SendMessageW(window,WM_SETICON,ICON_BIG,(LPARAM)game_large_icon);
+}
+
+/* Keep the native caption buttons, resizing and window snapping. Older
+   Windows versions may ignore unsupported DWM color attributes. */
+static void style_title_bar(HWND window){
+ if(!window)return;
+ typedef HRESULT (WINAPI *SetAttributeProc)(HWND,DWORD,LPCVOID,DWORD);
+ HMODULE module=LoadLibraryW(L"dwmapi.dll");
+ if(!module)return;
+ FARPROC entry=GetProcAddress(module,"DwmSetWindowAttribute");
+ SetAttributeProc set_attribute=NULL;
+ if(entry)memcpy(&set_attribute,&entry,sizeof(set_attribute));
+ if(set_attribute){
+  BOOL dark=TRUE;
+  COLORREF caption=high_contrast?RGB(0,0,0):C_TOP;
+  COLORREF foreground=high_contrast?RGB(255,255,255):C_WHITE;
+  COLORREF edge=high_contrast?RGB(255,255,255):C_EDGE;
+  set_attribute(window,20,&dark,sizeof(dark)); /* DWMWA_USE_IMMERSIVE_DARK_MODE */
+  set_attribute(window,35,&caption,sizeof(caption)); /* DWMWA_CAPTION_COLOR */
+  set_attribute(window,36,&foreground,sizeof(foreground)); /* DWMWA_TEXT_COLOR */
+  set_attribute(window,34,&edge,sizeof(edge)); /* DWMWA_BORDER_COLOR */
+ }
+ FreeLibrary(module);
+}
+
 static void apply_display(int size,int contrast){
  display_size=size<14?14:size>22?22:size;high_contrast=contrast!=0;
+ style_title_bar(hwnd);
  for(int a=0;a<2;a++)for(int b=0;b<2;b++)for(int i=0;i<101;i++){
   if(fonts[a][b][i]){DeleteObject(fonts[a][b][i]);fonts[a][b][i]=NULL;}
  }
@@ -1479,6 +1626,7 @@ static int store_link(void){
  return 1;
 }
 static void wizard_reset(void){
+ editing_from_findings=0;
  evidence_text_mode=0;
  link_step=LINK_EVIDENCE;evidence_chosen=statement_chosen=interpretation_chosen=0;last_saved_valid=0;intro_review_needed=0;keyboard_focus=-1;
  evidence=claim=0;interpretation=TLE_CONTRADICTS;evidence_page=claim_page=0;
@@ -1495,7 +1643,9 @@ static int wizard_save(void){
  const TleEvidenceCard *e=evidence_at((size_t)evidence);
  last_saved_link=(TleLink){c->record.id,e->record.id,interpretation};
  last_saved_valid=1;link_step=LINK_SAVED;keyboard_focus=-1;
- intro_review_needed=0;notice("");return 1;
+ intro_review_needed=0;notice("");
+ if(editing_from_findings){editing_from_findings=0;change_view(V_LINKS);notice("Finding updated.");}
+ return 1;
 }
 static int32_t followup_person_id(void){
  const TleCaseContent *c=content();
@@ -1550,6 +1700,24 @@ static void ask_saved_link(void){
  notice("");change_view(V_RESPONSE);
 }
 static void action(int a){
+#if TLE_FEATURE_DISPLAY
+ if(display_open){
+  if(a==A_DISPLAY_X || a==A_DISPLAY_CANCEL){display_open=display_dropdown=0;keyboard_focus=-1;}
+  else if(a==A_DISPLAY_APPLY){
+   TleFeatureContext context={hwnd,&game,session_id,started_ms,apply_display};
+   if(tle_display_apply(&context,&display_draft)){display_open=display_dropdown=0;keyboard_focus=-1;}
+  }else if(a==A_DISPLAY_DEFAULTS){tle_display_defaults(&display_draft);display_dropdown=0;}
+  else if(a==A_DISPLAY_CONTRAST){display_draft.high_contrast=!display_draft.high_contrast;display_dropdown=0;}
+  else if(a==A_DISPLAY_SIZE)display_dropdown=!display_dropdown;
+  else if(a>=A_DISPLAY_SMALL && a<=A_DISPLAY_LARGE){display_draft.text_size=14+4*(a-A_DISPLAY_SMALL);display_dropdown=0;}
+  else if(a>=A_DISPLAY_PIXEL_BASE && a<A_DISPLAY_PIXEL_BASE+9){display_draft.text_size=14+a-A_DISPLAY_PIXEL_BASE;display_dropdown=0;}
+  refresh();return;
+ }
+#endif
+ if(hint_open){
+  if(a==A_HINT_CLOSE || a==A_HINT_X){hint_open=0;keyboard_focus=-1;refresh();}
+  return;
+ }
  if(a>=A_CASE_BASE && a<A_CASE_BASE+1000){
   size_t i=(size_t)(a-A_CASE_BASE);const TleCaseInfo *c=tle_case_at(i);char error[200];
   if(!c){change_view(V_UNAVAILABLE);return;}
@@ -1561,7 +1729,7 @@ static void action(int a){
   evidence_page=claim_page=link_page=0;report_scroll=0;
   for(size_t j=0;j<TLE_MAX_LINKS;j++)selected[j]=0;
   dialogue_person_id=0;active_dialogue=NULL;dialogue_is_reveal=0;notice("");
-  ++session_id;started_ms=GetTickCount64();change_view(V_BRIEF);return;
+  ++session_id;started_ms=0;change_view(V_BRIEF);return;
  }
  if(story_preview() && (view==V_BRIEF || view==V_STORY)){
   const TleCaseStory *s=story_preview();const TleSuspect *p=story_suspect();
@@ -1620,11 +1788,23 @@ static void action(int a){
   TleFeatureContext context={hwnd,&game,session_id,started_ms,apply_display};
   if(a==A_SEARCH)tle_feature_search(&context);
   if(a==A_NOTEBOOK)tle_feature_notebook(&context);
-  if(a==A_DISPLAY)tle_feature_display(&context);
+  if(a==A_DISPLAY){
+#if TLE_FEATURE_DISPLAY
+   tle_display_begin(&display_draft);display_open=1;display_dropdown=0;keyboard_focus=-1;refresh();
+#else
+   tle_feature_display(&context);
+#endif
+  }
   if(a==A_TIMER)tle_feature_timer(&context);
   return;
  }
  switch(a){
+#if TLE_FEATURE_TIMER
+ case A_TIMER_PAUSE:{
+  TleFeatureContext context={hwnd,&game,session_id,started_ms,apply_display};
+  tle_timer_toggle_pause(&context);refresh();break;
+ }
+#endif
  case A_START:change_view(V_FOLDER_CLOSED);break;
  case A_MENU:change_view(V_HOME);break;
  case A_FOLDER_OPEN:animate_folder();break;
@@ -1633,6 +1813,7 @@ static void action(int a){
  case A_CASES:change_view(V_CASES);break;
  case A_BRIEF:change_view(V_BRIEF);break;
  case A_INVESTIGATE:
+  if(!started_ms)started_ms=GetTickCount64();
   if(intro_active())for(size_t i=0;i<content()->suspect_count;i++)if(content()->suspects[i].id==first_suspect_id())suspect=(int)i;
   notice("");change_view(V_SUSPECTS);break;
  case A_MEET_OTHERS:if(intro_active()){action(A_INVESTIGATE);break;}suspect=-1;active_question=-1;interview_page=0;notice("");change_view(V_SUSPECTS);break;
@@ -1664,6 +1845,7 @@ static void action(int a){
   refresh();break;
  case A_WIZARD_NEXT:wizard_next();refresh();break;
  case A_WIZARD_BACK:
+  if(editing_from_findings){wizard_reset();change_view(V_LINKS);break;}
   if(link_step==LINK_COMPARE){link_step=LINK_EVIDENCE;keyboard_focus=-1;}
   refresh();break;
  case A_EDIT_LINK:{
@@ -1673,7 +1855,7 @@ static void action(int a){
   TleLink link=game.links[index];wizard_reset();
   for(size_t i=0;i<claim_count();i++)if(claim_at(i)->record.id==link.claim_id){claim=(int)i;statement_chosen=1;}
   for(size_t i=0;i<evidence_count();i++)if(evidence_at(i)->record.id==link.evidence_id){evidence=(int)i;evidence_chosen=1;}
-  interpretation=link.interpretation;interpretation_chosen=1;link_step=LINK_COMPARE;
+  interpretation=link.interpretation;interpretation_chosen=1;link_step=LINK_COMPARE;editing_from_findings=1;
   change_view(V_ANALYSIS);break;
  }
  case A_SUSPECTS:
@@ -1681,7 +1863,7 @@ static void action(int a){
   notice("");change_view(V_SUSPECTS);break;
  case A_ACCUSATION:change_view(V_ACCUSATION);break;
  case A_HELP:change_view(V_HELP);break;
- case A_HINT:MessageBoxW(hwnd,hint_message(),L"Investigation Hint",MB_OK|MB_ICONINFORMATION);break;
+ case A_HINT:hint_open=1;keyboard_focus=-1;refresh();break;
  case A_UNAVAILABLE:change_view(V_UNAVAILABLE);break;
  case A_MANAGE:change_view(V_LINKS);break;
  case A_EXPORT:if(game.report_ready)save_report();break;
@@ -1736,6 +1918,12 @@ static void action(int a){
   if(tle_game_submit_accusation(&game,person()->id,indices,count)!=TLE_ACTION_OK){
    notice("The argument could not be evaluated. Review your selections.");break;
   }
+#if TLE_FEATURE_TIMER
+  if(game.report.outcome==TLE_CORRECT_STRONG){
+   TleFeatureContext context={hwnd,&game,session_id,started_ms,apply_display};
+   tle_timer_finish(&context);
+  }
+#endif
   if(game.report.outcome==TLE_CORRECT_STRONG)
    for(size_t i=0;i<tle_case_count() && i<3;i++)if(tle_case_at(i)==game.active_case)completed_cases|=1u<<i;
   report_scroll=0;ending_step=0;notice("");change_view(V_ENDING);
@@ -1755,6 +1943,99 @@ static void action(int a){
  default:break;
  }
 }
+/* Blend a black veil over the completed frame, preserving the current page.
+   Resolve AlphaBlend at runtime so existing build/link commands stay valid. */
+static void dim_hint_backdrop(void){
+ typedef BOOL (WINAPI *BlendProc)(HDC,int,int,int,int,HDC,int,int,int,int,BLENDFUNCTION);
+ HMODULE module=LoadLibraryW(L"msimg32.dll");
+ if(!module)return;
+ FARPROC entry=GetProcAddress(module,"AlphaBlend");BlendProc blend=NULL;
+ if(entry)memcpy(&blend,&entry,sizeof(blend));
+ if(blend){
+  HDC source=CreateCompatibleDC(dc);
+  HBITMAP bitmap=CreateCompatibleBitmap(dc,1,1);
+  if(source && bitmap){
+   HGDIOBJ old=SelectObject(source,bitmap);
+   if(old && old!=HGDI_ERROR){
+    SetPixelV(source,0,0,RGB(0,0,0));
+    BLENDFUNCTION alpha={AC_SRC_OVER,0,170,0};
+    blend(dc,0,0,W,H,source,0,0,1,1,alpha);
+    SelectObject(source,old);
+   }
+  }
+  if(bitmap)DeleteObject(bitmap);
+  if(source)DeleteDC(source);
+ }
+ FreeLibrary(module);
+}
+static void draw_hint_modal(void){
+ dim_hint_backdrop();
+ hit_count=0;
+ const wchar_t *message=hint_message();
+ int body_height=wrapped_height(message,560,18,0);
+ int height=body_height+170;
+ if(height<260)height=260;
+ int x=(W-640)/2,y=(H-height)/2;
+ shadow(x,y,640,height,14,5);
+ rect(x,y,640,height,C_PANEL,14);border(x,y,640,height,C_GOLD,14);
+ text(x+28,y+22,520,35,L"Investigation Hint",24,1,C_WHITE,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+ button(x+574,y+20,40,36,L"\x00d7",A_HINT_X,0);
+ line(x+28,y+73,584,C_EDGE);
+ body(x+28,y+95,560,body_height,message,18,C_WHITE);
+ button(x+466,y+height-59,146,36,L"GOT IT",A_HINT_CLOSE,1);
+}
+
+#if TLE_FEATURE_DISPLAY
+static void draw_display_modal(void){
+ dim_hint_backdrop();hit_count=0;
+ int x=340,y=90;
+ shadow(x,y,760,720,14,5);rect(x,y,760,720,C_PANEL,14);border(x,y,760,720,C_GOLD,14);
+ title(x+28,y+22,610,L"Display Settings",28);
+ button(x+692,y+20,40,36,L"\x00d7",A_DISPLAY_X,0);
+ body(x+28,y+70,704,35,L"Preview your choices. Apply when you are ready.",16,C_MUTED);
+ rect(x+28,y+110,704,108,C_PANEL2,8);border(x+28,y+110,704,108,C_EDGE,8);
+ label(x+44,y+122,650,L"QUICK PRESETS");
+ const wchar_t *names[]={L"Small (14 px)",L"Default (18 px)",L"Large (22 px)"};
+ for(int i=0;i<3;i++){
+  int bx=x+44+i*224;
+  button(bx,y+158,212,40,names[i],A_DISPLAY_SMALL+i,0);
+  if(display_draft.text_size==14+4*i)border(bx,y+158,212,40,C_GOLD,8);
+ }
+ rect(x+28,y+235,704,110,C_PANEL2,8);border(x+28,y+235,704,110,C_EDGE,8);
+ label(x+44,y+247,650,L"EXACT SIZE AND CONTRAST");
+ wchar_t size_caption[40];swprintf(size_caption,40,L"%d px    %ls",display_draft.text_size,display_dropdown?L"\x25b4":L"\x25be");
+ button(x+44,y+282,170,40,size_caption,A_DISPLAY_SIZE,0);
+ button(x+242,y+282,444,40,display_draft.high_contrast?L"High contrast: ON":L"High contrast: OFF",A_DISPLAY_CONTRAST,0);
+ rect(x+256,y+292,20,20,display_draft.high_contrast?C_GOLD:C_BG,3);
+ border(x+256,y+292,20,20,display_draft.high_contrast?C_GOLD:C_MUTED,3);
+ if(display_draft.high_contrast)text(x+258,y+291,18,22,L"\x2713",14,1,C_BG,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+ if(display_draft.high_contrast)border(x+242,y+282,444,40,C_GOLD,8);
+ /* Only this sample uses draft colors and size; the game stays unchanged. */
+ int previous_size=display_size,previous_contrast=high_contrast;
+ display_size=display_draft.text_size;high_contrast=display_draft.high_contrast;
+ rect(x+28,y+365,704,230,C_BG,8);border(x+28,y+365,704,230,C_EDGE,8);
+ label(x+44,y+378,650,L"PREVIEW / SELECTED STATEMENT");
+ rect(x+44,y+414,672,103,C_PANEL,8);border(x+44,y+414,672,103,C_GOLD,8);
+ body(x+60,y+433,635,70,L"I left the lab before the last entry. Compare my statement with the record.",18,C_WHITE);
+ rect(x+44,y+534,672,40,high_contrast?C_PAPER:C_GOLD,8);
+ button_caption(x+44,y+534,672,40,L"SAMPLE PRIMARY BUTTON",14,1,C_BG);
+ display_size=previous_size;high_contrast=previous_contrast;
+ button(x+28,y+641,240,44,L"RESTORE DEFAULTS",A_DISPLAY_DEFAULTS,0);
+ button(x+394,y+641,146,44,L"CANCEL",A_DISPLAY_CANCEL,0);
+ button(x+556,y+641,176,44,L"APPLY",A_DISPLAY_APPLY,1);
+ if(display_dropdown){
+  int lx=x+44,ly=y+325;
+  rect(lx,ly,170,9*28,C_PANEL2,6);border(lx,ly,170,9*28,C_GOLD,6);
+  for(int i=0;i<9;i++){
+   wchar_t item[24];swprintf(item,24,L"%d px%ls",14+i,display_draft.text_size==14+i?L"  \x2713":L"");
+   if(display_draft.text_size==14+i)rect(lx+2,ly+i*28+1,166,27,C_PANEL,3);
+   text(lx+12,ly+i*28,145,28,item,14,display_draft.text_size==14+i,C_WHITE,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+   add_hit(lx,ly+i*28,170,28,A_DISPLAY_PIXEL_BASE+i);
+  }
+ }
+}
+#endif
+
 static void draw(void){
  int focused_action=keyboard_focus>=0 && keyboard_focus<hit_count?hits[keyboard_focus].action:A_NONE;
  hit_count=0;
@@ -1774,10 +2055,18 @@ static void draw(void){
   else if(view==V_SUSPECTS)body(305,763,1104,29,wide(board_notice),15,C_MINT);
   else if(view==V_LINKS)body(305,730,1104,40,wide(board_notice),15,C_MINT);
  }
+ if(hint_open)draw_hint_modal();
+#if TLE_FEATURE_DISPLAY
+ if(display_open)draw_display_modal();
+#endif
  if(focused_action!=A_NONE){
   keyboard_focus=-1;
   for(int i=0;i<hit_count;i++)if(hits[i].action==focused_action){keyboard_focus=i;break;}
  }
+ if(hint_open && keyboard_focus<0)keyboard_focus=1;
+#if TLE_FEATURE_DISPLAY
+ if(display_open && keyboard_focus<0)keyboard_focus=8;
+#endif
  if(keyboard_focus>=0 && keyboard_focus<hit_count){
   RECT r=hits[keyboard_focus].bounds;border(r.left+2,r.top+2,r.right-r.left-4,r.bottom-r.top-4,C_GOLD,3);
  }
@@ -1829,6 +2118,15 @@ static void paint(HWND window){
  SelectObject(back,previous);DeleteObject(bitmap);DeleteDC(back);EndPaint(window,&ps);
 }
 static void escape_back(void){
+#if TLE_FEATURE_DISPLAY
+ if(display_open){
+  if(display_dropdown){display_dropdown=0;refresh();}
+  else action(A_DISPLAY_CANCEL);
+  return;
+ }
+#endif
+ if(hint_open){action(A_HINT_CLOSE);return;}
+ if(editing_from_findings && view==V_ANALYSIS){action(A_WIZARD_BACK);return;}
  switch(view){
  case V_HOME:DestroyWindow(hwnd);break;
  case V_FOLDER_CLOSED:case V_HELP:change_view(V_HOME);break;
@@ -1849,12 +2147,24 @@ static void escape_back(void){
 }
 static LRESULT CALLBACK wndproc(HWND window,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
- case WM_CREATE:hwnd=window;return 0;
+ case WM_CREATE:hwnd=window;
+#if TLE_FEATURE_TIMER
+  SetTimer(window,INVESTIGATION_TICK,1000,NULL);
+#endif
+  return 0;
  case WM_SIZE:{RECT r;GetClientRect(window,&r);viewport(r.right,r.bottom);refresh();return 0;}
  case WM_GETMINMAXINFO:{MINMAXINFO *limits=(MINMAXINFO *)lp;limits->ptMinTrackSize.x=1000;limits->ptMinTrackSize.y=650;return 0;}
+ case WM_THEMECHANGED:style_title_bar(window);refresh();break;
  case WM_ERASEBKGND:return 1;
  case WM_PAINT:paint(window);return 0;
  case WM_TIMER:
+#if TLE_FEATURE_TIMER
+  if(wp==INVESTIGATION_TICK){
+   TleFeatureContext context={hwnd,&game,session_id,started_ms,apply_display};
+   if(tle_timer_snapshot(&context,NULL,NULL) && content() && started_ms && !tle_timer_finished(&context))refresh();
+   return 0;
+  }
+#endif
   if(wp==FOLDER_TIMER){folder_progress+=9;if(folder_progress>=100){folder_progress=100;KillTimer(window,FOLDER_TIMER);}refresh();}
   else if(wp==STAMP_TIMER){stamp_progress+=10;if(stamp_progress>=100){stamp_progress=100;KillTimer(window,STAMP_TIMER);}refresh();}
   return 0;
@@ -1867,6 +2177,15 @@ static LRESULT CALLBACK wndproc(HWND window,UINT msg,WPARAM wp,LPARAM lp){
   if(view==V_REPORT){action(GET_WHEEL_DELTA_WPARAM(wp)>0?A_RUP:A_RDOWN);}
   return 0;
  case WM_KEYDOWN:
+#if TLE_FEATURE_DISPLAY
+  if(display_open && display_dropdown){
+   if(wp==VK_UP || wp==VK_DOWN){
+    display_draft.text_size=14+(display_draft.text_size-14+(wp==VK_UP?8:1))%9;refresh();return 0;
+   }
+   if(wp==VK_RETURN || wp==VK_SPACE){display_dropdown=0;refresh();return 0;}
+   if(wp==VK_TAB)display_dropdown=0;
+  }
+#endif
   if(wp==VK_ESCAPE)escape_back();
   else if(wp==VK_TAB && hit_count){
    int backwards=(GetKeyState(VK_SHIFT)&0x8000)!=0;
@@ -1876,7 +2195,9 @@ static LRESULT CALLBACK wndproc(HWND window,UINT msg,WPARAM wp,LPARAM lp){
   else if(view==V_REPORT && (wp==VK_PRIOR || wp==VK_UP))action(A_RUP);
   return 0;
  case WM_DESTROY:
-  KillTimer(window,FOLDER_TIMER);KillTimer(window,STAMP_TIMER);
+  if(game_small_icon){DestroyIcon(game_small_icon);game_small_icon=NULL;}
+  if(game_large_icon){DestroyIcon(game_large_icon);game_large_icon=NULL;}
+  KillTimer(window,FOLDER_TIMER);KillTimer(window,STAMP_TIMER);KillTimer(window,INVESTIGATION_TICK);
   for(int i=0;i<PORTRAIT_SLOT_COUNT;i++)if(portrait_cache[i])DeleteObject(portrait_cache[i]);
   for(int i=0;i<EVIDENCE_ASSET_COUNT;i++)if(evidence_asset_cache[i])DeleteObject(evidence_asset_cache[i]);
   for(int a=0;a<2;a++)for(int b=0;b<2;b++)for(int i=0;i<101;i++)if(fonts[a][b][i])DeleteObject(fonts[a][b][i]);
@@ -1894,6 +2215,7 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE prev,LPSTR cmd,int show){
  HWND window=CreateWindowExW(0,wc.lpszClassName,L"The Last Entry",WS_OVERLAPPEDWINDOW,
   CW_USEDEFAULT,CW_USEDEFAULT,1320,852,NULL,NULL,inst,NULL);
  if(!window)return 2;
+ style_title_bar(window);set_game_icons(window);
  ShowWindow(window,show);UpdateWindow(window);
  MSG msg;int received;
  while((received=GetMessageW(&msg,NULL,0,0))>0){TranslateMessage(&msg);DispatchMessageW(&msg);}

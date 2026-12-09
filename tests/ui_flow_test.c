@@ -471,6 +471,7 @@ int main(void)
     uint64_t previous_session=session_id;
     action(A_CASE_BASE);
     CHECK(game.link_count==0 && !game.reveal_unlocked && session_id==previous_session+1,"new case resets links and starts timer session");
+    CHECK(started_ms==0,"case briefing does not start the investigation clock");
     int any=0;for(size_t i=0;i<TLE_MAX_LINKS;i++)any|=selected[i];
     CHECK(!any && evidence==0 && claim==0,"new case resets UI selections");
     CHECK(claim_count()==0 && answered_questions==0,"new case clears interview discoveries");
@@ -482,7 +483,14 @@ int main(void)
     action(A_CLAIM_BASE);action(A_INTERPRET_BASE+TLE_CONTRADICTS);action(A_SAVE_LINK);
     action(A_MANAGE);action(A_LINK_BASE);action(A_EDIT_LINK);
     CHECK(view==V_ANALYSIS && link_step==LINK_COMPARE && wizard_ready(),"Edit restores a saved finding into comparison");
-    action(A_SAVE_LINK);
+    TleLink before_edit=game.links[0];
+    action(A_INTERPRET_BASE+TLE_SUPPORTS);action(A_WIZARD_BACK);
+    CHECK(view==V_LINKS && !editing_from_findings && game.links[0].interpretation==before_edit.interpretation,
+          "Back from Edit returns to My Findings and discards unsaved changes");
+    action(A_EDIT_LINK);escape_back();
+    CHECK(view==V_LINKS && !editing_from_findings,"Escape from Edit returns to My Findings");
+    action(A_EDIT_LINK);action(A_SAVE_LINK);
+    CHECK(view==V_LINKS && !editing_from_findings,"Save Changes returns to My Findings");
     CHECK(game.link_count==1,"editing an existing pair does not duplicate it");
     action(A_NEW_LINK);
     CHECK(link_step==LINK_EVIDENCE && !evidence_chosen && !statement_chosen && !interpretation_chosen,
@@ -611,6 +619,38 @@ int main(void)
             CHECK(switches==3 && questions>0 && !analysis_hit,
                   "preview layout exposes dialogue controls but no analysis or verdict actions");
         }
+        TleGame before_hint=game;enum View before_hint_view=view;
+        action(A_HINT);draw();
+        CHECK(hint_open && hit_count==2 && hits[0].action==A_HINT_X && hits[1].action==A_HINT_CLOSE,
+              "Hint modal exposes only close and Got it controls");
+        action(A_ANALYSIS);
+        CHECK(view==before_hint_view && memcmp(&before_hint,&game,sizeof(game))==0,
+              "Hint modal blocks underlying navigation and preserves investigation state");
+        action(A_HINT_X);
+        CHECK(!hint_open && view==before_hint_view,"Hint close icon returns to the same investigation screen");
+        action(A_HINT);draw();escape_back();
+        CHECK(!hint_open && view==before_hint_view,"Escape dismisses Hint without leaving the current screen");
+#if TLE_FEATURE_DISPLAY
+        TleGame before_display=game;enum View display_view=view;
+        int old_size=display_size,old_contrast=high_contrast;
+        action(A_DISPLAY);action(A_DISPLAY_LARGE);action(A_DISPLAY_CONTRAST);draw();
+        CHECK(display_open && hit_count==9,"Display opens inside the game with only modal controls");
+        CHECK(display_size==old_size && high_contrast==old_contrast,"Display preview leaves the game theme unchanged");
+        action(A_ANALYSIS);
+        CHECK(view==display_view && memcmp(&before_display,&game,sizeof(game))==0,"Display blocks background navigation without changing progress");
+        action(A_DISPLAY_CANCEL);
+        CHECK(!display_open && display_size==old_size && high_contrast==old_contrast,"Display Cancel discards the draft");
+        action(A_DISPLAY);action(A_DISPLAY_SIZE);draw();
+        CHECK(display_dropdown && hit_count==18,"Display pixel dropdown exposes all nine exact sizes");
+        escape_back();
+        CHECK(display_open && !display_dropdown,"first Escape closes only the pixel dropdown");
+        action(A_DISPLAY_PIXEL_BASE+6);action(A_DISPLAY_APPLY);
+        CHECK(!display_open && display_size==20,"Display Apply commits the selected exact pixel size");
+        action(A_DISPLAY);action(A_DISPLAY_DEFAULTS);action(A_DISPLAY_APPLY);
+        CHECK(display_size==18 && !high_contrast,"Display Restore Defaults requires Apply");
+        action(A_DISPLAY);draw();escape_back();
+        CHECK(!display_open && view==display_view,"Escape closes Display and preserves the current screen");
+#endif
         SelectObject(layout_dc,previous_bitmap);
     }
     if(layout_bitmap)DeleteObject(layout_bitmap);

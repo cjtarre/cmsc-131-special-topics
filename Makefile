@@ -77,6 +77,15 @@ check-baseline: build/baseline_test.exe
 build/baseline_test.exe: tests/baseline_test.c tests/evidence_adapter.c $(CORE) $(HEADERS) | build
 	$(HOST_CC) $(CPPFLAGS) $(CFLAGS) -DTLE_HOST_TEST tests/baseline_test.c $(CORE) tests/evidence_adapter.c -o $@
 
+# Focused display/timer checks use their real Win32 controls and a test clock.
+.PHONY: check-tools
+check: check-tools
+check-tools: build/investigator_tools_test.exe
+	./build/investigator_tools_test.exe
+
+build/investigator_tools_test.exe: tests/investigator_tools_test.c src/features/display.c src/features/timer.c $(HEADERS) | build
+	$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/investigator_tools_test.c -o $@ -luser32 -lgdi32
+
 FORCE:
 
 clean:
