@@ -83,7 +83,7 @@ static void nb_load_edit(HWND edit, int case_id) {
 		entry && entry->text 
 			? entry->text
 			: L""
-		)
+		);
 }
 
 // save content from EDIT window to entry
