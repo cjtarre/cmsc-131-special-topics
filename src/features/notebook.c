@@ -196,4 +196,109 @@ static INT_PTR CALLBACK NotebookDlgProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
     return FALSE;
 }
 
+/* RUNTIME DIALOG CONSTRUCTION (templates) */
+
+static int write_word(BYTE **pp, WORD v) {
+    *(WORD *)*pp = v;
+    *pp += sizeof(WORD);
+    return 1;
 }
+
+static int write_wstr(BYTE **pp, const WCHAR *s) {
+    size_t len = wcslen(s) + 1;
+    memcpy(*pp, s, len * sizeof(WCHAR));
+    *pp += len * sizeof(WCHAR);
+    return 1;
+}
+
+static void align_dword(BYTE **pp) {
+    *pp = (BYTE *)(((uintptr_t)*pp + 3) & ~3);
+}
+
+static void build_notebook_template(BYTE *buf, size_t buf_size, const WCHAR *title) {
+    BYTE *p = buf;
+
+    // DLGTEMPLATE header
+    DLGTEMPLATE *dlg = (DLGTEMPLATE *)p;
+    dlg->style = WS_CAPTION | WS_SYSMENU | WS_POPUP | WS_VISIBLE |
+                 DS_MODALFRAME | DS_SETFONT | DS_CENTER;
+    dlg->dwExtendedStyle = 0;
+    dlg->cdit = 3;				// edit, clear button, close button
+    dlg->x = 0;
+    dlg->y = 0;
+    dlg->cx = 300; 				// dialog units 
+    dlg->cy = 220;
+    p += sizeof(DLGTEMPLATE);
+
+    write_word(&p, 0);			// Menu - none
+    write_word(&p, 0);			// Class - none
+    write_wstr(&p, title);		// Title
+    
+	// Font: 8pt Segoe UI
+    write_word(&p, 8);
+    write_word(&p, FW_NORMAL);
+    *(BYTE *)p = 0; p += sizeof(BYTE); // italic
+    write_wstr(&p, L"Segoe UI");
+
+    align_dword(&p);
+
+    { // Control 1: Multiline Edit
+        DLGITEMTEMPLATE *item = (DLGITEMTEMPLATE *)p;
+        item->style = WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WS_HSCROLL |
+                      ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | ES_AUTOHSCROLL;
+        item->dwExtendedStyle = WS_EX_CLIENTEDGE;
+        item->x = 7;
+        item->y = 7;
+        item->cx = 286;
+        item->cy = 170;
+        item->id = IDC_EDIT_NOTES;
+        p += sizeof(DLGITEMTEMPLATE);
+
+        // Predefined class: EDIT = 0x0081
+        write_word(&p, 0xFFFF);
+        write_word(&p, 0x0081);
+
+        // Title - empty
+        write_word(&p, 0);
+
+        // Creation data - none
+        write_word(&p, 0);
+        align_dword(&p);
+    }
+
+    { // Control 2: Clear Button
+        DLGITEMTEMPLATE *item = (DLGITEMTEMPLATE *)p;
+        item->style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON;
+        item->dwExtendedStyle = 0;
+        item->x = 7;
+        item->y = 185;
+        item->cx = 60;
+        item->cy = 14;
+        item->id = IDC_BTN_CLEAR;
+        p += sizeof(DLGITEMTEMPLATE);
+
+        // Predefined class: BUTTON = 0x0080
+        write_word(&p, 0xFFFF);
+        write_word(&p, 0x0080);
+        write_wstr(&p, L"Clear");
+        write_word(&p, 0);
+        align_dword(&p);
+    }
+
+    { // Control 3: Close Button (default)
+		DLGITEMTEMPLATE *item = (DLGITEMTEMPLATE *)p;
+        item->style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON;
+        item->dwExtendedStyle = 0;
+        item->x = 233;
+        item->y = 185;
+        item->cx = 60;
+        item->cy = 14;
+        item->id = IDC_BTN_CLOSE;
+        p += sizeof(DLGITEMTEMPLATE);
+        write_word(&p, 0xFFFF);
+        write_word(&p, 0x0080);
+        write_wstr(&p, L"Close");
+        write_word(&p, 0);  
+    } // No alignment needed at end 
+}
+
