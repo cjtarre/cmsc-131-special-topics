@@ -30,6 +30,7 @@
    Check: Apply, Cancel, reopen, Defaults, and repeated changes. Inspect
    evidence, interviews, endings, and the report at the largest size. */
 
+/* Control IDs let WM_COMMAND identify which setting or button changed. */
 #define ID_SIZE       1001
 #define ID_CONTRAST   1002
 #define ID_APPLY      1003
@@ -37,6 +38,7 @@
 #define ID_DEFAULTS   1005
 #define DISPLAY_CLASS L"TLE_DisplaySettings"
 
+/* The draft belongs to this modal dialog; it is applied only on Apply. */
 typedef struct {
     const TleFeatureContext *context;
     HWND size_combo;
@@ -45,9 +47,11 @@ typedef struct {
     int draft_contrast;
 } DisplayDialogState;
 
+/* Keep the last applied settings for later openings during this app session. */
 static int applied_size = 18;
 static int applied_contrast;
 
+/* Copy the current control values into the temporary draft. */
 static void update_draft(DisplayDialogState *state)
 {
     int selected = (int)SendMessageW(state->size_combo, CB_GETCURSEL, 0, 0);
@@ -58,6 +62,7 @@ static void update_draft(DisplayDialogState *state)
         SendMessageW(state->contrast_check, BM_GETCHECK, 0, 0) == BST_CHECKED;
 }
 
+/* Restore defaults in the draft; the player still has to press Apply. */
 static void set_defaults(DisplayDialogState *state)
 {
     state->draft_size = 18;
@@ -74,6 +79,7 @@ static LRESULT CALLBACK display_window_proc(HWND hwnd, UINT message,
 
     switch (message) {
     case WM_NCCREATE: {
+        /* Save the caller-owned state while the modal message loop is active. */
         CREATESTRUCTW *create_info = (CREATESTRUCTW *)lParam;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA,
                           (LONG_PTR)create_info->lpCreateParams);
@@ -81,6 +87,7 @@ static LRESULT CALLBACK display_window_proc(HWND hwnd, UINT message,
     }
 
     case WM_CREATE: {
+        /* Build standard Windows controls so the system supplies their styling. */
         state = (DisplayDialogState *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
         if (!state) return -1;
 
@@ -131,6 +138,7 @@ static LRESULT CALLBACK display_window_proc(HWND hwnd, UINT message,
     }
 
     case WM_COMMAND:
+        /* Selection changes update only the draft; Apply commits it to the game. */
         if (!state) return 0;
         switch (LOWORD(wParam)) {
         case ID_SIZE:
@@ -178,6 +186,7 @@ void tle_feature_display(const TleFeatureContext *context)
 {
     if (!context) return;
 
+    /* Register the window class once; later calls reuse the same class. */
     HINSTANCE instance = GetModuleHandleW(NULL);
     WNDCLASSEXW wc = { 0 };
     wc.cbSize = sizeof(wc);
@@ -190,6 +199,7 @@ void tle_feature_display(const TleFeatureContext *context)
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
         return;
 
+    /* Initialize this opening from the most recently applied preferences. */
     DisplayDialogState state = { 0 };
     state.context = context;
     state.draft_size = applied_size;
@@ -205,12 +215,14 @@ void tle_feature_display(const TleFeatureContext *context)
             ((parent_rect.bottom - parent_rect.top) - 220) / 2;
     }
 
+    /* Create the owned settings window centered over the game when possible. */
     HWND dialog = CreateWindowExW(
         WS_EX_DLGMODALFRAME, DISPLAY_CLASS, L"Display Settings",
         WS_POPUP | WS_CAPTION | WS_SYSMENU,
         x, y, 420, 220, context->parent, NULL, instance, &state);
     if (!dialog) return;
 
+    /* Disable the game while the settings window is open, then run its loop. */
     if (context->parent) EnableWindow(context->parent, FALSE);
     ShowWindow(dialog, SW_SHOW);
     UpdateWindow(dialog);
@@ -229,6 +241,7 @@ void tle_feature_display(const TleFeatureContext *context)
         }
     }
 
+    /* Restore interaction with the game after the dialog closes. */
     if (IsWindow(dialog)) DestroyWindow(dialog);
     if (context->parent) {
         EnableWindow(context->parent, TRUE);
