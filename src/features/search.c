@@ -115,9 +115,32 @@ static const char *find_ci(const char *haystack, const char *needle)
     return NULL;
 }
 
+/* Standard Win32 EDIT controls need CRLF for hard line breaks. Preserve
+   existing CRLF pairs and normalize bare LF/CR from authored clue text. */
+static void edit_line_breaks(const char *source, char *dest, size_t capacity)
+{
+    size_t used = 0;
+    if (!capacity) return;
+    while (*source) {
+        if (*source == '\r' || *source == '\n') {
+            if (used + 2 >= capacity) break;
+            if (*source == '\r' && source[1] == '\n') ++source;
+            dest[used++] = '\r';
+            dest[used++] = '\n';
+        } else {
+            if (used + 1 >= capacity) break;
+            dest[used++] = *source;
+        }
+        ++source;
+    }
+    dest[used] = '\0';
+}
+
 static void clear_preview(SearchState *st)
 {
+    if (!st->preview) return;
     SetWindowTextA(st->preview, "");
+    RedrawWindow(st->preview, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
 }
 
 static void show_available_status(SearchState *st)
@@ -129,7 +152,7 @@ static void show_available_status(SearchState *st)
                  : "No clues are available in this case yet.");
     } else {
         snprintf(msg, sizeof(msg),
-                 "%d clues shown - select one to read its record.", st->shown);
+                 "%d clues shown - searching titles and clue text.", st->shown);
     }
     SetWindowTextA(st->status, msg);
 }
@@ -155,10 +178,19 @@ static void show_selected(SearchState *st)
     char text[8192];
     snprintf(text, sizeof(text), "%s\n%s record\n\n%s",
              card->title, kind_name(card->record.kind), card->text);
-    SetWindowTextA(st->preview, text);
+    char edit_text[sizeof(text) * 2];
+    edit_line_breaks(text, edit_text, sizeof(edit_text));
+    SetWindowTextA(st->preview, edit_text);
+    RedrawWindow(st->preview, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
     char msg[96];
-    snprintf(msg, sizeof(msg), "Reading the selected %s record.",
-             kind_name(card->record.kind));
+    if (st->query_text[0]) {
+        snprintf(msg, sizeof(msg), "Keyword found in %s - reading %s record.",
+                 find_ci(card->title, st->query_text) ? "title" : "clue text",
+                 kind_name(card->record.kind));
+    } else {
+        snprintf(msg, sizeof(msg), "Reading the selected %s record.",
+                 kind_name(card->record.kind));
+    }
     SetWindowTextA(st->status, msg);
 }
 
@@ -283,19 +315,23 @@ static LRESULT CALLBACK search_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_CTLCOLORSTATIC: {
         HDC hdc = (HDC)wp;
-        if (GetDlgCtrlID((HWND)lp) == ID_KIND) {
-            /* Drop-down list combos paint their closed face as a static field. */
+        int control_id = GetDlgCtrlID((HWND)lp);
+        /* Read-only EDIT controls send WM_CTLCOLORSTATIC, not
+           WM_CTLCOLOREDIT. Paint their background opaquely on every redraw. */
+        SetBkMode(hdc, OPAQUE);
+        if (control_id == ID_KIND || control_id == ID_PREVIEW) {
             SetBkColor(hdc, C_PANEL);
             SetTextColor(hdc, C_WHITE);
             return (LRESULT)st->panel_brush;
         }
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, GetDlgCtrlID((HWND)lp) == ID_STATUS ? C_MUTED : C_WHITE);
+        SetBkColor(hdc, C_BG);
+        SetTextColor(hdc, control_id == ID_STATUS ? C_MUTED : C_WHITE);
         return (LRESULT)st->bg_brush;
     }
     case WM_CTLCOLORLISTBOX:
     case WM_CTLCOLOREDIT: {
         HDC hdc = (HDC)wp;
+        SetBkMode(hdc, OPAQUE);
         SetBkColor(hdc, C_PANEL);
         SetTextColor(hdc, C_WHITE);
         return (LRESULT)st->panel_brush;
@@ -314,7 +350,8 @@ static LRESULT CALLBACK search_proc(HWND window, UINT msg, WPARAM wp, LPARAM lp)
             show_selected(st);
             return 0;
         }
-        if (HIWORD(wp) == BN_CLICKED && LOWORD(wp) == ID_CLOSE) {
+        if (LOWORD(wp) == IDCANCEL ||
+            (HIWORD(wp) == BN_CLICKED && LOWORD(wp) == ID_CLOSE)) {
             DestroyWindow(window);
             return 0;
         }
@@ -355,6 +392,34 @@ static ATOM ensure_class(void)
         atom = RegisterClassExA(&wc);
     }
     return atom;
+}
+
+/* This is a regular window, so move Tab focus explicitly rather than
+   relying on the dialog manager to process WM_NEXTDLGCTL for us. */
+static int search_move_focus(HWND window, int backwards)
+{
+    HWND current = GetFocus();
+    HWND next = (current == window || !IsChild(window, current))
+        ? GetDlgItem(window, ID_QUERY)
+        : GetNextDlgTabItem(window, current, backwards != 0);
+    if (!next) return 0;
+    SetFocus(next);
+    return GetFocus() == next;
+}
+
+/* Child controls receive keyboard input directly. Route it here before
+   normal dispatch so Tab/Shift+Tab navigate and Escape closes from any field. */
+static int search_dialog_key(HWND window, MSG *message)
+{
+    if (message->hwnd != window && !IsChild(window, message->hwnd)) return 0;
+    if (message->message == WM_KEYDOWN && message->wParam == VK_ESCAPE) {
+        SendMessageA(window, WM_COMMAND, IDCANCEL, 0);
+        return 1;
+    }
+    if (message->message == WM_KEYDOWN && message->wParam == VK_TAB) {
+        return search_move_focus(window, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
+    }
+    return IsDialogMessageA(window, message) != 0;
 }
 
 void tle_feature_search(const TleFeatureContext *context)
@@ -410,9 +475,12 @@ void tle_feature_search(const TleFeatureContext *context)
     SetFocus(st.query);
 
     MSG msg;
-    while (GetMessageW(&msg, NULL, 0, 0) > 0) {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+    int message_result;
+    while ((message_result = GetMessageW(&msg, NULL, 0, 0)) > 0) {
+        if (!search_dialog_key(window, &msg)) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
         if (!IsWindow(window)) {
             break;
         }
@@ -422,4 +490,6 @@ void tle_feature_search(const TleFeatureContext *context)
     }
     EnableWindow(st.owner, TRUE);
     SetActiveWindow(st.owner);
+    /* A nested modal loop must not consume the main application's quit. */
+    if (message_result == 0) PostQuitMessage((int)msg.wParam);
 }

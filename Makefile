@@ -45,9 +45,10 @@ build/contract_test.exe: tests/contract_test.c $(CORE) $(HEADERS) build/evidence
 	$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/contract_test.c $(CORE) build/evidence.obj -o $@
 
 # Run on Windows in the same terminal used for the labs.
-check: build/contract_test.exe build/case_flow_asm_test.exe
+check: build/contract_test.exe build/case_flow_asm_test.exe build/search_feature_test.exe
 	./build/contract_test.exe
 	./build/case_flow_asm_test.exe
+	./build/search_feature_test.exe
 
 # Host-only C checks. These do not compile the UI or test the NASM routine.
 check-reference: build/reference_test.exe
@@ -100,3 +101,11 @@ build/case_flow_test.exe: tests/case_flow_test.c tests/evidence_adapter.c $(CORE
 
 build/case_flow_asm_test.exe: tests/case_flow_test.c $(CORE) $(HEADERS) build/evidence.obj
 	$(CC) -m32 $(CPPFLAGS) $(CFLAGS) -DTLE_CASE_FLOW_ASM tests/case_flow_test.c $(CORE) build/evidence.obj -o $@
+
+# Search-specific Win32 checks run directly, regardless of the GUI feature flag.
+.PHONY: check-search
+check-search: build/search_feature_test.exe
+	./build/search_feature_test.exe
+
+build/search_feature_test.exe: tests/search_feature_test.c src/features/search.c src/cases/records.c src/game/evidence_reference.c $(HEADERS) | build
+	$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/search_feature_test.c src/cases/records.c src/game/evidence_reference.c -o $@ -luser32 -lgdi32
