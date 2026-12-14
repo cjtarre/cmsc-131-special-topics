@@ -81,11 +81,15 @@ The game contains three independent investigations that share the same evaluatio
 | 002 | The Final Bow | Test an alibi against timed observations | Playable |
 | 003 | The Midnight Exhibit | Distinguish credential ownership, verified entry, and complete alibis | Playable |
 
-After Hours introduces the investigation mechanics. The Midnight Exhibit extends them with identity verification, incomplete records, and time-window reasoning. The Final Bow tests a claimed booth alibi against an early sighting, an automatic cue, and two complete alibis. All cases share the same evaluation engine and case interfaces.
+After Hours introduces the investigation mechanics. The Final Bow focuses on timed observations and conflicting accounts. The Midnight Exhibit adds visitor identity and time-window reasoning. All three use the same evaluation engine and case interfaces.
 
 ### Investigator Tools
 
-The four investigator tools add search, personal notes, display settings, and elapsed-time tracking. Each tool has its own module and build flag, so members can develop them independently. Their current entry points are placeholders and their flags default to 0 until implementation and review.
+The four investigator tools implement evidence search, case-specific notes, display preferences, and elapsed investigation time. Each tool has its own module and build flag. Flags default to 0 for the core-only build; enable all four for the complete demonstration build.
+
+Search matches available evidence titles and clue text, with a record-kind filter. Search and Notebook stay open while you play and can be moved or resized. Notebook wraps long notes and keeps separate notes per case until the app closes.
+
+Display settings offer text-size presets, exact pixel sizes, and contrast. The inline timer can be shown, hidden, paused, or resumed. A successful accusation records the completion time for the ending.
 
 | Feature | Source File | Build Flag |
 | --- | --- | --- |
@@ -225,8 +229,7 @@ last-entry-starter/
 │   └── ui/                  # Native Windows graphical interface
 ├── tests/                   # Automated tests and host-only adapters
 ├── docs/
-│   ├── INTERFACES.md        # Shared contracts and case-writing guide
-│   └── CASE_ANALYSIS_HANDOFF.md # Remaining case implementation guide
+│   └── INTERFACES.md        # Shared C/NASM and case interfaces
 ├── CONTRIBUTING.md          # Contribution and feature guidelines
 ├── Makefile                 # Build and test targets
 └── README.md
@@ -271,15 +274,19 @@ Use a 32-bit Windows target such as `i686-w64-mingw32`. The `-m32` compiler flag
 
 ### 3. Build the Game
 
+For the complete game with all four investigator tools:
+
 ```bash
-make
+make FEATURE_SEARCH=1 FEATURE_NOTEBOOK=1 FEATURE_DISPLAY=1 FEATURE_TIMER=1
 ```
+
+Plain `make` builds the core game with the four tool flags disabled. It does not enable the investigator tools.
 
 If the installed compiler uses an explicit target prefix:
 
 ```bash
 make clean
-make CC=i686-w64-mingw32-gcc
+make CC=i686-w64-mingw32-gcc FEATURE_SEARCH=1 FEATURE_NOTEBOOK=1 FEATURE_DISPLAY=1 FEATURE_TIMER=1
 ```
 
 Use the same compiler for subsequent Windows test targets. Run `make clean` before changing toolchains. If GNU Make is available as `mingw32-make`, substitute that command for `make`.
@@ -304,6 +311,23 @@ The application opens in a native Windows window. Run it from the project root s
 6. Once available, open **Final Accusation**. Select a suspect and two or three findings that support the argument.
 7. Read the outcome. A successful argument closes the case; an unsuccessful attempt allows further investigation without revealing the solution. Open **Case Report** to review or save the assessment.
 
+### Investigation Flow
+
+```mermaid
+flowchart TD
+    A["Read briefing and complete the opening interview"] --> B["Examine a record, compare, and save a finding"]
+    B --> C{"Opening lead confirmed?"}
+    C -->|Revise| B
+    C -->|Ask the follow-up| D["Interview the suspects and test later records"]
+    D --> E["Prepare an accusation when available"]
+    E -->|Need more evidence| D
+    E --> F{"Argument accepted?"}
+    F -->|Revise accusation| E
+    F -->|Yes| G["Reconstruction, final response, and Case Closed"]
+```
+
+Final Accusation unlocks after the required exploration. The submitted argument is evaluated separately. An unsuccessful attempt returns to Prepare Accusation with the selected suspect and findings retained.
+
 ### Controls
 
 | Input | Action |
@@ -325,22 +349,25 @@ The project separates native Windows C/NASM integration tests from host-only C t
 
 | Command | Coverage |
 | --- | --- |
-| `make check` | Production NASM classification and interpretation parity against the C reference |
+| `make check` | Real NASM parity and three-case flows, plus Search, Notebook, Display, and Timer checks |
 | `make check-ui` | UI action and gameplay flow checks linked with real NASM; no visible game window required |
 | `make check-reference` | Reference and state checks with an explicit Pending-only assembly stub |
 | `make check-handoff` | Shared case interfaces and pending behavior using the assembly stub |
 | `make check-baseline` | Case progression, findings, accusation, and report logic using a host-only C evaluation adapter |
 | `make check-cases` | Validation of all three production case definitions |
+| `make check-stories` | Three-case progression using the host-only C evaluation adapter |
+| `make check-search` | Search filtering, clue previews, Tab, Shift+Tab, and Escape using real Win32 controls |
+| `make check-notebook` | Note buffers, Unicode, confirmations, allocation failures, floating window, and case switching |
+| `make check-tools` | Display draft/apply behavior and deterministic Timer state checks |
+| `make check-floating-tools` | Search/Notebook coexistence, resizing, word wrap, state sync, and independent Escape handling |
+
+Test output keeps every PASS/FAIL line under section headings. Build commands are hidden by default; add `V=1` to show them. Compiler errors remain visible.
 
 For a clean Windows build and regression run:
 
 ```bash
 make clean
-make
-make check
-make check-reference check-handoff check-baseline
-make check-ui
-make check-cases
+make FEATURE_SEARCH=1 FEATURE_NOTEBOOK=1 FEATURE_DISPLAY=1 FEATURE_TIMER=1 all check check-reference check-handoff check-baseline check-cases check-stories check-ui
 ```
 
 `make check-cases` returns a nonzero status if any production case is incomplete or invalid. All three production cases now report `READY`. Host-only tests do not establish production NASM correctness; `make check` runs both the assembly contract tests and all three case flows against production NASM on Windows. `make check-stories` runs the same case-flow checks with the C test adapter.
@@ -422,25 +449,87 @@ Feature work is maintained in focused branches. Changes to shared C headers, ass
 
 **1st Semester, AY 2026–2027**
 
-### Developer solution guide (spoilers)
+## Developer Walkthroughs — Spoilers
 
-All three endings require the correct suspect and these three distinct findings.
-The opening contradiction unlocks more records but is not the final argument.
+These sections reveal the suspects, opening leads, and accepted arguments. Open only the case you want to review. Claim numbers identify collected statements; E-numbers identify evidence records.
 
-| Case | Suspect | Required findings |
-|---|---|---|
-| After Hours | Sam Cruz | 102 + E202 Contradicts; 103 + E203 Supports; 104 + E204 Supports |
-| The Final Bow | Felix Ramos | 305 + E405 Contradicts; 303 + E403 Supports; 304 + E404 Supports |
-| The Midnight Exhibit | Enzo Mercado | 502 + E607 Contradicts; 503 + E603 Supports; 504 + E604 Supports |
+<details>
+<summary><strong>Case 001 — After Hours: reveal solution</strong></summary>
 
-For The Final Bow, ask Felix about cue 41 after the opening reveal to collect
-claim 305. The automatic cue disproves the manual-trigger claim; it does not
-place a person at the booth. The two complete alibis and restricted-access premise
-are needed for the final deduction. A voucher signature alone cannot close it.
-For The Midnight Exhibit, credential ownership alone cannot replace the verified
-gate review. Both other suspects need complete recordings, not partial snapshots.
+### Opening lead
 
-The closing responses are post-solution scenes, not evidence needed to obtain a
-strong verdict. Wrong or incomplete accusations withhold those scenes and keep
-the investigation open. Completion markers last for the current application
-session; closing the app does not save campaign progress.
+Complete Alex's opening interview. Compare **claim 101** with **E201 — Laboratory entry log**, choose **Contradicts**, save the finding, and ask Alex about it. The follow-up unlocks the later records and accounts.
+
+### Final argument
+
+**Accuse Sam Cruz** with all three findings below. The opening finding unlocks the investigation but is not one of the final three.
+
+| Evidence | Collected statement | Interpretation |
+| --- | --- | --- |
+| E202 — Laboratory terminal log | 102 — Sam denies returning after 9:45 | Contradicts |
+| E203 — Front desk witness note | 103 — Alex's front desk alibi | Supports |
+| E204 — Media booth recording | 104 — Jamie's booth alibi | Supports |
+
+### How the deduction fits together
+
+```mermaid
+flowchart TD
+    A["E201 contradicts Alex's opening denial"] --> B["Follow-up unlocks later accounts and records"]
+    B --> C["E202 contradicts Sam's account"]
+    B --> D["E203 supports Alex's complete alibi"]
+    B --> E["E204 supports Jamie's complete alibi"]
+    C --> F["Combine the findings with verified restricted access"]
+    D --> F
+    E --> F
+    F --> G["Accuse Sam using the three final findings"]
+    G --> H["Review reconstruction and final response"]
+    H --> I["Close the case; report export is optional"]
+```
+
+The terminal log places Sam in the lab at **9:52**, before the **9:54–9:58** assault window. It contradicts his denial without recording the attack or his departure. Alex and Jamie have verified alibis covering the full incident window. The briefing rules out outsiders, so the combined argument leaves Sam as the only possible suspect. Alex's first lie alone does not establish guilt.
+
+</details>
+
+<details>
+<summary><strong>Case 002 — The Final Bow: reveal solution</strong></summary>
+
+### Opening lead
+
+Complete Felix's opening interview. Compare **claim 301** with **E401 — Backstage entry note**, choose **Contradicts**, save the finding, and ask the follow-up. After the reveal, ask Felix how cue 41 executed to collect **claim 305**.
+
+### Final argument
+
+**Accuse Felix Ramos** with these three findings:
+
+| Evidence | Collected statement | Interpretation |
+| --- | --- | --- |
+| E405 — Cue configuration | 305 — Felix claims a manual trigger | Contradicts |
+| E403 — Performance recording | 303 — Nico's stage alibi | Supports |
+| E404 — Equipment handover | 304 — Bea's handover alibi | Supports |
+
+Cue 41 ran automatically, so it disproves the manual-trigger account. It does not identify a person at the booth. Nico and Bea have complete alibis, and the case's access premise completes the deduction. An earlier booth sighting or voucher signature cannot replace the accepted three findings.
+
+</details>
+
+<details>
+<summary><strong>Case 003 — The Midnight Exhibit: reveal solution</strong></summary>
+
+### Opening lead
+
+Complete Mira's opening interview. Compare **claim 501** with **E601 — Archive room log**, choose **Contradicts**, save the finding, and ask the follow-up to unlock the expanded investigation.
+
+### Final argument
+
+**Accuse Enzo Mercado** with these three findings:
+
+| Evidence | Collected statement | Interpretation |
+| --- | --- | --- |
+| E607 — Gate review | 502 — Enzo denies the later gallery entry | Contradicts |
+| E603 — Archive station recording | 503 — Mira's complete archive-station alibi | Supports |
+| E604 — Security office recording | 504 — Lia's complete security-office alibi | Supports |
+
+The gate review independently verifies the entrant's face and covers the later visit. Credential ownership in E605 and the raw card scan in E608 cannot replace that verification. Both other suspects need evidence covering the full incident window; partial recordings are insufficient.
+
+</details>
+
+Closing responses appear after an accepted argument. Unsuccessful accusations keep the investigation open and withhold the solution. Completion markers and notes last for the current application session; an exported report is not a reloadable saved game.
