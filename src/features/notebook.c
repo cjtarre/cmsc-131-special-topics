@@ -37,28 +37,10 @@
    paste a long note. Closing the app may discard notes for this version.
 */
 
-/* STRUCTS */
-
-/* Define TLE_MAX_CASES for later compilation; uses of the name expand to the value/body below. */
-#define TLE_MAX_CASES 3                                 // 3 cases
-
-/* Start a structure type: these named fields travel together. */
-typedef struct {
-    /* Declare or initialize the local/shared value used by the following operations. */
-    int case_id;                                        // cases 1-3
-
-    /* Declare or initialize the local/shared value used by the following operations. */
-    wchar_t *text;                                      // text content; NULL = empty
-
-    /* Amount of allocated storage, not necessarily the amount currently used. */
-    size_t capacity;                                    // allocated memory (includes terminator)
-/* Finish this typedef and give the structure/enum its reusable type name. */
-} NotebookEntry;
-
-// declare fixed # of notebooks
-
-/* Declare or initialize the local/shared value used by the following operations. */
-static NotebookEntry s_notes[TLE_MAX_CASES] = {0};
+/* Assembly-provided functions */
+extern const wchar_t *nb_load_text(int case_id);
+extern int nb_save_text(int case_id, const wchar_t *src_text, size_t len);
+extern void nb_clear(int case_id);
 
 // fixed constants per operation
 
@@ -88,120 +70,33 @@ static HWND notebook_window;
 
 /* HELPERS */
 
-// fetch entry for a case; creates entry if NULL
-// returns the pointer to said entry
-
-/* nb_fetch()
- * Return the note buffer for case IDs 1 through 3; reject other IDs.
- */
-/* Function signature: the types show what enters and what this function returns. */
-static NotebookEntry *nb_fetch(int case_id) {
-    /* Return the computed value/object to the caller; no later line in this function runs on this path. */
-    return case_id < 1 || case_id > TLE_MAX_CASES
-        /* Supply the next part of the surrounding declaration, call or data entry. */
-        ? NULL
-
-        /* Supply the next part of the surrounding declaration, call or data entry. */
-        : &s_notes[case_id - 1];
-}                                                       /* End nb_fetch(). */
-
-
-// fill EDIT window with text content from entry
-
 /* nb_load_edit()
  * Load the current case note into the Unicode editor, or show an empty editor.
+ * Delegates to assembly nb_load_text().
  */
-/* Function signature: the types show what enters and what this function returns. */
 static void nb_load_edit(HWND edit, int case_id) {
-    /* Return the note buffer for case IDs 1 through 3; reject other IDs. */
-    NotebookEntry *entry = nb_fetch(case_id);
-
-    /* Replace control text using the Unicode API. Supply the next part of the surrounding declaration, call or data entry. */
-    SetWindowTextW(
-        edit,
-        entry && entry->text
-            ? entry->text
-            : L""
-        );
-}                                                       /* End nb_load_edit(). */
-
-// save content from EDIT window to entry
+    const wchar_t *text = nb_load_text(case_id);
+    SetWindowTextW(edit, text ? text : L"");
+}
 
 /* nb_save_edit()
- * Size the note buffer from the editor text, preserve the old allocation on failure and copy the current Unicode draft.
+ * Save the editor content to the case note via assembly nb_save_text().
+ * Allocates a temporary buffer, reads from edit control, passes to assembly.
  */
-/* Function signature: the types show what enters and what this function returns. */
-static int nb_save_edit(HWND edit, int case_id){
-
-    // get entry
-
-    /* Return the note buffer for case IDs 1 through 3; reject other IDs. */
-    NotebookEntry *entry = nb_fetch(case_id);
-
-    /* Choose this branch according to the condition shown below. This line also takes the shown early return. */
-    if (!entry) return 0;
-
-    int len = GetWindowTextLengthW(edit);               /* Measure the latest Unicode editor draft. */
-
-    /* Choose this branch according to the condition shown below. This line also takes the shown early return. */
+static int nb_save_edit(HWND edit, int case_id) {
+    int len = GetWindowTextLengthW(edit);
     if (len < 0) return 0;
 
-    /* Declare or initialize the local/shared value used by the following operations. */
-    size_t needed = (size_t)len + 1;                    // +1 for null terminator
+    wchar_t *tmp = (wchar_t *)malloc(((size_t)len + 1) * sizeof(wchar_t));
+    if (!tmp) return 0;
 
-    // check if need to allocate memory
+    if (len > 0) GetWindowTextW(edit, tmp, len + 1);
+    else tmp[0] = L'\0';
 
-    /* Check storage limits before reading or writing this amount. */
-    if (needed > entry->capacity) {
-        /* Resize storage while checking whether allocation succeeded. */
-        wchar_t *new_text = (wchar_t *)realloc(entry->text, needed * sizeof(wchar_t));
-
-        // exit on allocation failed
-
-        /* Choose this branch according to the condition shown below. This line also takes the shown early return. */
-        if (!new_text) return 0;
-
-        // update buffer pointer and capacity
-
-        /* Update this named field in the current structure; the right-hand side supplies the new value. */
-        entry->text = new_text;
-
-        /* Update this named field in the current structure; the right-hand side supplies the new value. */
-        entry->capacity = needed;
-    }                                                   /* Close the preceding block. */
-
-    // update entry with new content
-
-    /* Choose this branch according to the condition shown below. */
-    if (len > 0) GetWindowTextW(edit, entry->text, len + 1);
-
-    /* Choose this branch according to the condition shown below. */
-    else if (entry->text) entry->text[0] = L'\0';
-
-    /* Return one according to this function's contract, usually a successful check or handled dialog event. */
-    return 1;
-}                                                       /* End nb_save_edit(). */
-
-// free memory + data used by entry
-
-/* nb_clear()
- * Free only the selected case note and reset its storage information.
- */
-/* Function signature: the types show what enters and what this function returns. */
-static void nb_clear(int case_id){
-    /* Return the note buffer for case IDs 1 through 3; reject other IDs. */
-    NotebookEntry *entry = nb_fetch(case_id);
-
-    if (entry && entry->text) {                         /* Choose this branch according to the condition shown below. */
-        free(entry->text);                              /* Release heap storage. */
-
-        /* Update this named field in the current structure; the right-hand side supplies the new value. */
-        entry->text = NULL;
-
-        /* Update this named field in the current structure; the right-hand side supplies the new value. */
-        entry->capacity = 0;
-    }                                                   /* Close the preceding block. */
-}                                                       /* End nb_clear(). */
+    int ok = nb_save_text(case_id, tmp, (size_t)len);
+    free(tmp);
+    return ok;
+}
 
 /* DIALOG PROCEDURE */
 

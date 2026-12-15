@@ -111,6 +111,26 @@ int32_t TLE_CDECL tle_evaluate_link_asm(const TleClaim *claim,
  */
 int32_t TLE_CDECL tle_interpretation_matches_asm(int32_t computed, int32_t chosen);
 
+/* Production Search matching uses the real NASM engine; the C shell keeps only the window. */
+
+/* tle_search_find_asm()
+ * Case-insensitive ASCII substring search. An empty needle matches the start;
+ * return NULL when the needle is not present.
+ */
+/* Function signature: the types show what enters and what this function returns. */
+const char *TLE_CDECL tle_search_find_asm(const char *haystack,
+                                        const char *needle);
+
+/* tle_search_record_match_asm()
+ * Apply the record-kind filter and the case-insensitive keyword to one clue.
+ * Return 1 when the clue should be shown in the current results.
+ */
+/* Function signature: the types show what enters and what this function returns. */
+int32_t TLE_CDECL tle_search_record_match_asm(const char *title,
+                                            const char *text, int32_t kind,
+                                            const char *query,
+                                            int32_t kind_filter);
+
 /* tle_evaluate_link_reference()
  * Compute the evidence classification in C using the same contract as NASM. This is the reference, not a natural-language parser.
  */

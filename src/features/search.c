@@ -160,48 +160,6 @@ static const char *kind_name(int32_t kind)
 }                                                       /* End kind_name(). */
 
 
-/* ascii_lower()
- * Convert ASCII uppercase letters to lowercase without changing other characters.
- */
-/* Function signature: the types show what enters and what this function returns. */
-static char ascii_lower(char c)
-{                                                       /* Open this block. */
-    /* Return the computed value/object to the caller; no later line in this function runs on this path. */
-    return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
-}                                                       /* End ascii_lower(). */
-
-/* Case-insensitive ASCII substring search; an empty needle matches at the start so an empty query shows every clue. */
-
-/* find_ci()
- * Find an ASCII case-insensitive substring; an empty query matches the start.
- */
-/* Function signature: the types show what enters and what this function returns. */
-static const char *find_ci(const char *haystack, const char *needle)
-{                                                       /* Open this block. */
-    size_t n = strlen(needle);                          /* Measure a narrow string. */
-    if (n == 0) {                                       /* Choose this branch according to the condition shown below. */
-        /* Return the computed value/object to the caller; no later line in this function runs on this path. */
-        return haystack;
-    }                                                   /* Close the preceding block. */
-
-    /* Repeat the body for the range shown, keeping its index inside the stated bound. */
-    for (const char *h = haystack; *h; ++h) {
-        /* Declare or initialize the local/shared value used by the following operations. */
-        size_t i = 0;
-
-        /* Repeat while the condition holds; read the exit condition before following the body. */
-        while (i < n && h[i] && ascii_lower(h[i]) == ascii_lower(needle[i])) {
-            /* Update the value or counter shown; later checks/drawing use the updated state. */
-            ++i;
-        }                                               /* Close the preceding block. */
-        if (i == n) {                                   /* Choose this branch according to the condition shown below. */
-            /* Return the computed value/object to the caller; no later line in this function runs on this path. */
-            return h;
-        }                                               /* Close the preceding block. */
-    }                                                   /* Close the preceding block. */
-    return NULL;                                        /* Return no matching object; the caller must handle NULL. */
-}                                                       /* End find_ci(). */
-
 /* Standard Win32 EDIT controls need CRLF for hard line breaks. Preserve
    existing CRLF pairs and normalize bare LF/CR from authored clue text. */
 
@@ -348,11 +306,11 @@ static void show_selected(SearchState *st)
     /* Declare or initialize the local/shared value used by the following operations. */
     char msg[96];
     if (st->query_text[0]) {                            /* Choose this branch according to the condition shown below. */
-        /* Format narrow text within its buffer limit. Find an ASCII case-
-         * insensitive substring; an empty query matches the start.
+        /* Format narrow text within its buffer limit. Ask the NASM engine where
+         * the keyword matched so the status can name the field.
          */
         snprintf(msg, sizeof(msg), "Keyword found in %s - reading %s record.",
-                 find_ci(card->title, st->query_text) ? "title" : "clue text",
+                 tle_search_find_asm(card->title, st->query_text) ? "title" : "clue text",
                  kind_name(card->record.kind));
     /* Finish this block/table entry and continue with the surrounding operation. */
     } else {
@@ -398,16 +356,12 @@ static void refresh_results(SearchState *st)
             continue;                                   /* Skip the rest of this iteration and examine the next item. */
         }                                               /* Close the preceding block. */
 
-        /* Choose this branch according to the condition shown below. */
-        if (st->kind_filter != 0 && card->record.kind != st->kind_filter) {
-            continue;                                   /* Skip the rest of this iteration and examine the next item. */
-        }                                               /* Close the preceding block. */
-
-        /* Choose this branch according to the condition shown below. Find an
-         * ASCII case-insensitive substring; an empty query matches the start.
+        /* Ask the NASM engine whether this clue passes the kind and keyword
+         * filters; skip clues the engine rejects.
          */
-        if (!find_ci(card->title, st->query_text) &&
-            !find_ci(card->text, st->query_text)) {
+        if (!tle_search_record_match_asm(card->title, card->text,
+                                         card->record.kind,
+                                         st->query_text, st->kind_filter)) {
             continue;                                   /* Skip the rest of this iteration and examine the next item. */
         }                                               /* Close the preceding block. */
 

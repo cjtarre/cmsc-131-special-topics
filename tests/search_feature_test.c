@@ -138,8 +138,8 @@ int main(void)
     /* Normalize authored line breaks into the CRLF pairs needed by a Win32 multiline EDIT control. */
     edit_line_breaks("\n",small,sizeof(small));CHECK(small[0]=='\0',"small buffer never stores half a CRLF pair");
 
-    /* Verify: keyword matching remains case insensitive. */
-    CHECK(find_ci("Laboratory log","LAB") && !find_ci("Laboratory log","unknown"),"keyword matching remains case insensitive");
+    /* Verify: keyword matching remains case insensitive in the NASM engine. */
+    CHECK(tle_search_find_asm("Laboratory log","LAB") && !tle_search_find_asm("Laboratory log","unknown"),"keyword matching remains case insensitive");
 
     /* Verify: search window class registers. */
     puts("\nSEARCH / Window and controls");
