@@ -57,7 +57,7 @@ static HWND create_display(DisplayDialogState *state,const TleFeatureContext *co
     ZeroMemory(state,sizeof(*state));state->context=context;
 
     /* Update this named field in the current structure; the right-hand side supplies the new value. */
-    state->draft_size=applied_size;state->draft_contrast=applied_contrast;
+    state->draft.text_size=applied_preferences.text_size;state->draft.high_contrast=applied_preferences.high_contrast;
 
     /* Return the computed value/object to the caller; no later line in this
      * function runs on this path. Supply the next part of the surrounding declaration, call
@@ -110,7 +110,7 @@ static void check_display(const TleFeatureContext *context)
     CHECK(!(GetWindowLongPtrW(GetDlgItem(window,ID_PREVIEW),GWL_STYLE)&WS_TABSTOP),"preview leaves Tab navigation on interactive controls");
 
     /* Verify: display starts at 18/off with nine size choices from 14 to 22. */
-    CHECK(SendMessageW(state.size_combo,CB_GETCOUNT,0,0)==9 && state.draft_size==18 && !state.draft_contrast,
+    CHECK(SendMessageW(state.size_combo,CB_GETCOUNT,0,0)==9 && state.draft.text_size==18 && !state.draft.high_contrast,
           "display starts at 18/off with nine size choices from 14 to 22");
 
     /* Obtain a drawing context. Create an off-screen drawing context. */
@@ -141,7 +141,7 @@ static void check_display(const TleFeatureContext *context)
               "high-contrast preview draws black canvas, gray card, yellow selection and white button");
 
         /* Verify: rendering the preview does not apply draft settings. */
-        CHECK(!apply_count && applied_size==18 && !applied_contrast,"rendering the preview does not apply draft settings");
+        CHECK(!apply_count && applied_preferences.text_size==18 && !applied_preferences.high_contrast,"rendering the preview does not apply draft settings");
 
         /* Set draft display controls and send the same notifications a user action would produce. */
         choose_display(&state,window,18,0);
@@ -208,13 +208,13 @@ static void check_display(const TleFeatureContext *context)
          * message synchronously using the Unicode API. Find a child control by its numeric
          * ID.
          */
-        if(state.draft_size!=14+4*i || SendMessageW(state.size_combo,CB_GETCURSEL,0,0)!=4*i ||
+        if(state.draft.text_size!=14+4*i || SendMessageW(state.size_combo,CB_GETCURSEL,0,0)!=4*i ||
            SendMessageW(GetDlgItem(window,ID_SMALL+i),BM_GETCHECK,0,0)!=BST_CHECKED)presets_ok=0;
     }                                                   /* Close the preceding block. */
 
     /* Verify: presets select 14/18/22 pixels without applying or changing contrast. */
     puts("\nDISPLAY / Presets and draft settings");
-    CHECK(presets_ok && !apply_count && !state.draft_contrast,"presets select 14/18/22 pixels without applying or changing contrast");
+    CHECK(presets_ok && !apply_count && !state.draft.high_contrast,"presets select 14/18/22 pixels without applying or changing contrast");
 
     /* Set draft display controls and send the same notifications a user action would produce. */
     choose_display(&state,window,17,1);
@@ -229,20 +229,20 @@ static void check_display(const TleFeatureContext *context)
     SendMessageW(window,WM_COMMAND,ID_NORMAL,0);
 
     /* Verify: Default size preset preserves contrast. */
-    CHECK(state.draft_size==18 && state.draft_contrast==1,"Default size preset preserves contrast");
+    CHECK(state.draft.text_size==18 && state.draft.high_contrast==1,"Default size preset preserves contrast");
 
     /* Set draft display controls and send the same notifications a user action would produce. */
     choose_display(&state,window,22,1);
 
     /* Verify: editing preferences changes only the draft. */
-    CHECK(state.draft_size==22 && state.draft_contrast==1 && apply_count==0 && applied_size==18,
+    CHECK(state.draft.text_size==22 && state.draft.high_contrast==1 && apply_count==0 && applied_preferences.text_size==18,
           "editing preferences changes only the draft");
 
     /* Send this message synchronously using the Unicode API. */
     SendMessageW(window,WM_COMMAND,ID_CANCEL,0);
 
     /* Verify: Cancel discards the draft. */
-    CHECK(!IsWindow(window) && apply_count==0 && applied_size==18 && !applied_contrast,"Cancel discards the draft");
+    CHECK(!IsWindow(window) && apply_count==0 && applied_preferences.text_size==18 && !applied_preferences.high_contrast,"Cancel discards the draft");
 
     /* Call create_display, CHECK with the arguments shown; follow the declaration for its return contract. */
     window=create_display(&state,context);if(!window){CHECK(0,"display reopens");return;}
@@ -254,7 +254,7 @@ static void check_display(const TleFeatureContext *context)
 
     /* Verify: Apply calls the display callback and retains session preferences. */
     puts("\nDISPLAY / Apply, cancel and defaults");
-    CHECK(!IsWindow(window) && apply_count==1 && last_size==22 && last_contrast==1 && applied_size==22 && applied_contrast==1,
+    CHECK(!IsWindow(window) && apply_count==1 && last_size==22 && last_contrast==1 && applied_preferences.text_size==22 && applied_preferences.high_contrast==1,
           "Apply calls the display callback and retains session preferences");
 
     /* Call create_display, CHECK with the arguments shown; follow the declaration for its return contract. */
@@ -268,12 +268,12 @@ static void check_display(const TleFeatureContext *context)
     SendMessageW(window,WM_COMMAND,ID_DEFAULTS,0);
 
     /* Verify: Defaults changes the draft without applying. */
-    CHECK(state.draft_size==18 && !state.draft_contrast && apply_count==1 && applied_size==22,
+    CHECK(state.draft.text_size==18 && !state.draft.high_contrast && apply_count==1 && applied_preferences.text_size==22,
           "Defaults changes the draft without applying");
     SendMessageW(window,WM_CLOSE,0,0);                  /* Send this message synchronously using the Unicode API. */
 
     /* Verify: closing the window discards default changes. */
-    CHECK(applied_size==22 && applied_contrast==1 && apply_count==1,"closing the window discards default changes");
+    CHECK(applied_preferences.text_size==22 && applied_preferences.high_contrast==1 && apply_count==1,"closing the window discards default changes");
 
     /* Call create_display, CHECK with the arguments shown; follow the declaration for its return contract. */
     window=create_display(&state,context);if(!window){CHECK(0,"display opens to apply Defaults");return;}
@@ -282,7 +282,7 @@ static void check_display(const TleFeatureContext *context)
     SendMessageW(window,WM_COMMAND,ID_DEFAULTS,0);SendMessageW(window,WM_COMMAND,ID_APPLY,0);
 
     /* Verify: Defaults can be applied explicitly. */
-    CHECK(last_size==18 && last_contrast==0 && applied_size==18 && !applied_contrast,"Defaults can be applied explicitly");
+    CHECK(last_size==18 && last_contrast==0 && applied_preferences.text_size==18 && !applied_preferences.high_contrast,"Defaults can be applied explicitly");
 
     /* Declare or initialize the local/shared value used by the following operations. */
     int repeated_ok=1;
@@ -344,7 +344,7 @@ static void check_display(const TleFeatureContext *context)
     const int controls[]={ID_SIZE,ID_CONTRAST,ID_APPLY,ID_DEFAULTS,ID_CANCEL,ID_SMALL,ID_NORMAL,ID_LARGE};int escape_ok=1;
 
     /* Declare or initialize the local/shared value used by the following operations. */
-    int saved_count=apply_count,saved_size=applied_size,saved_contrast=applied_contrast;
+    int saved_count=apply_count,saved_size=applied_preferences.text_size,saved_contrast=applied_preferences.high_contrast;
 
     /* Repeat the body for the range shown, keeping its index inside the stated bound. */
     for(size_t i=0;i<sizeof(controls)/sizeof(controls[0]);i++){
@@ -365,7 +365,7 @@ static void check_display(const TleFeatureContext *context)
     }                                                   /* Close the preceding block. */
 
     /* Verify: Escape from any display control cancels without applying. */
-    CHECK(escape_ok && apply_count==saved_count && applied_size==saved_size && applied_contrast==saved_contrast,
+    CHECK(escape_ok && apply_count==saved_count && applied_preferences.text_size==saved_size && applied_preferences.high_contrast==saved_contrast,
           "Escape from any display control cancels without applying");
 }                                                       /* End check_display(). */
 
@@ -379,7 +379,7 @@ static void check_inline_display(const TleFeatureContext *context)
     TleDisplayDraft draft;
 
     /* Declare or initialize the local/shared value used by the following operations. */
-    int saved_size=applied_size,saved_contrast=applied_contrast,count=apply_count;
+    int saved_size=applied_preferences.text_size,saved_contrast=applied_preferences.high_contrast,count=apply_count;
     tle_display_begin(&draft);                          /* Copy saved display preferences into a fresh draft. */
 
     /* Verify: in-game Display starts from applied preferences. */
@@ -390,7 +390,7 @@ static void check_inline_display(const TleFeatureContext *context)
     draft.text_size=22;draft.high_contrast=1;
 
     /* Verify: in-game draft edits do not change applied settings. */
-    CHECK(applied_size==saved_size && apply_count==count,"in-game draft edits do not change applied settings");
+    CHECK(applied_preferences.text_size==saved_size && apply_count==count,"in-game draft edits do not change applied settings");
 
     /* Verify: in-game Apply commits through the shared callback. */
     CHECK(tle_display_apply(context,&draft) && last_size==22 && last_contrast==1,"in-game Apply commits through the shared callback");
@@ -403,7 +403,7 @@ static void check_inline_display(const TleFeatureContext *context)
     draft.text_size=23;
 
     /* Verify: in-game Apply rejects invalid sizes. */
-    CHECK(!tle_display_apply(context,&draft) && applied_size==22,"in-game Apply rejects invalid sizes");
+    CHECK(!tle_display_apply(context,&draft) && applied_preferences.text_size==22,"in-game Apply rejects invalid sizes");
 
     /* Update this named field in the current structure; the right-hand side supplies the new value. */
     draft.text_size=18;draft.high_contrast=2;
@@ -414,7 +414,7 @@ static void check_inline_display(const TleFeatureContext *context)
     tle_display_defaults(&draft);
 
     /* Verify: in-game Defaults changes only the draft. */
-    CHECK(draft.text_size==18 && !draft.high_contrast && applied_size==22,"in-game Defaults changes only the draft");
+    CHECK(draft.text_size==18 && !draft.high_contrast && applied_preferences.text_size==22,"in-game Defaults changes only the draft");
 
     /* Verify: in-game Apply requires a valid callback context. */
     CHECK(!tle_display_apply(NULL,&draft),"in-game Apply requires a valid callback context");
