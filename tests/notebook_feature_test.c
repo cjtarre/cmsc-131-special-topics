@@ -18,6 +18,12 @@ extern NotebookEntry *nb_fetch(int case_id);
 /* Declare or initialize the local/shared value used by the following operations. */
 static int answer=IDNO,prompts,closed,fail_allocation,actually_destroy;
 
+/* Test hook for allocation failure simulation */
+extern void* (*realloc_hook)(void*, size_t);
+static void* test_realloc_hook(void* ptr, size_t size) {
+    return fail_allocation ? NULL : realloc(ptr, size);
+}
+
 /* test_message()
  * Count the confirmation prompt and return the controlled test answer.
  */
@@ -62,6 +68,8 @@ static int failures;
 /* Function signature: the types show what enters and what this function returns. */
 int main(void)
 {                                                       /* Open this block. */
+    realloc_hook = test_realloc_hook;                   /* Install test realloc hook */
+
     BYTE *buffer=calloc(1,4096);                        /* Allocate zeroed heap memory. */
 
     /* Choose this branch according to the condition shown below. This line also takes the shown early return. */

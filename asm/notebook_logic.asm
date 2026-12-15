@@ -33,6 +33,11 @@ extern _realloc
 extern _free
 extern _memcpy
 
+; Test hook for allocation failure simulation (test can override this pointer)
+section .data
+global _realloc_hook
+_realloc_hook: dd _realloc
+
 section .text
 
 FETCH:
@@ -96,12 +101,12 @@ SAVE:
 	cmp		eax, [ebx + NotebookEntry.capacity]
 	jbe		.copy
 
-	; realloc(entry->text, needed * 2)
-	push	eax					; Save 'needed' on stack across _realloc
+	; realloc(entry->text, needed * 2) - via hook for test injection
+	push	eax					; Save 'needed' on stack across realloc
 	shl		eax, 1				; EAX = needed * 2 (bytes)
 	push	eax					; 2nd arg: byte size
 	push	dword [ebx + NotebookEntry.text] ; 1st arg: entry->text
-	call	_realloc
+	call	[_realloc_hook]		; Call through test-overridable hook
 	add		esp, 8
 	pop		ecx
 
