@@ -182,7 +182,8 @@ build/notebook_feature_test.exe: tests/notebook_feature_test.c src/features/note
 FORCE:
 
 # Target clean: rebuild/run when its listed prerequisites require it.
-clean:	rm -rf build
+clean:
+	rm -rf build
 
 # Run on Windows; checks the shell adapters without displaying the game.
 # These names are commands/targets, not files whose timestamps decide whether they run.
