@@ -18,3 +18,28 @@ section .bss
 align 16
 s_notes: resb NotebookEntry_size * TLE_MAX_CASES
 
+; exports
+global nb_fetch
+%define FETCH	nb_fetch
+section .text
+
+FETCH:
+; NotebookEntry nb_fetch(int case_id)
+; 	ECX = case_id (only valid for [1, 3])		; first arg in x64 convention
+; 	Returns: RAX = NotebookEntry*, 0 (null) on fail
+	cmp		ecx, 1
+	jl		.invalid
+	cmp		ecx, TLE_MAX_CASES
+	jg		.invalid
+
+	dec		ecx			; case_id - 1 (zero-extends to RCX)
+	imul	rax, rcx, NotebookEntry_size ; RAX = (case_id - 1) * 24
+	lea		rdx, [rel s_notes]
+	add		rax, rdx	; RAX = &s_notes[case_id - 1]
+	ret
+
+.invalid:
+	xor     rax, rax
+	ret
+
+
