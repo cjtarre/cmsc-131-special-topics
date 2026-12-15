@@ -4639,16 +4639,16 @@ static void action(int a){
   }else if(a==A_DISPLAY_DEFAULTS){tle_display_defaults(&display_draft);display_dropdown=0;}
 
   /* Choose this branch according to the condition shown below. */
-  else if(a==A_DISPLAY_CONTRAST){display_draft.high_contrast=!display_draft.high_contrast;display_dropdown=0;}
+  else if(a==A_DISPLAY_CONTRAST){tle_display_toggle_contrast_asm(&display_draft);display_dropdown=0;}
 
   /* Choose this branch according to the condition shown below. */
   else if(a==A_DISPLAY_SIZE)display_dropdown=!display_dropdown;
 
   /* Choose this branch according to the condition shown below. */
-  else if(a>=A_DISPLAY_SMALL && a<=A_DISPLAY_LARGE){display_draft.text_size=14+4*(a-A_DISPLAY_SMALL);display_dropdown=0;}
+  else if(a>=A_DISPLAY_SMALL && a<=A_DISPLAY_LARGE){tle_display_preset_asm(&display_draft,a-A_DISPLAY_SMALL);display_dropdown=0;}
 
   /* Choose this branch according to the condition shown below. */
-  else if(a>=A_DISPLAY_PIXEL_BASE && a<A_DISPLAY_PIXEL_BASE+9){display_draft.text_size=14+a-A_DISPLAY_PIXEL_BASE;display_dropdown=0;}
+  else if(a>=A_DISPLAY_PIXEL_BASE && a<A_DISPLAY_PIXEL_BASE+9){tle_display_size_asm(&display_draft,14+a-A_DISPLAY_PIXEL_BASE);display_dropdown=0;}
 
   /* Sync the floating Search to the current investigation and request a non-erasing repaint. */
   refresh();return;
@@ -5340,7 +5340,7 @@ static void draw_display_modal(void){
   button(bx,y+158,212,40,names[i],A_DISPLAY_SMALL+i,0);
 
   /* Choose this branch according to the condition shown below. */
-  if(display_draft.text_size==14+4*i)border(bx,y+158,212,40,C_GOLD,8);
+  if(tle_display_preset_index_asm(&display_draft)==i)border(bx,y+158,212,40,C_GOLD,8);
  }                                                      /* Close the preceding block. */
 
  /* Draw a filled rectangle or rounded panel and release the temporary brush. Draw a panel outline without filling its center. */
@@ -5781,7 +5781,7 @@ static LRESULT CALLBACK wndproc(HWND window,UINT msg,WPARAM wp,LPARAM lp){
   if(display_open && display_dropdown){
    if(wp==VK_UP || wp==VK_DOWN){                        /* Choose this branch according to the condition shown below. */
     /* Sync the floating Search to the current investigation and request a non- erasing repaint. */
-    display_draft.text_size=14+(display_draft.text_size-14+(wp==VK_UP?8:1))%9;refresh();return 0;
+    tle_display_cycle_asm(&display_draft,wp==VK_UP?-1:1);refresh();return 0;
    }                                                    /* Close the preceding block. */
 
    /* Choose this branch according to the condition shown below. This line also takes the shown early return. */

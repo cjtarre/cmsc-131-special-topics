@@ -8,6 +8,7 @@
 #define TLE_FEATURES_H
 #include <windows.h>                                    /* Import windows.h needed by this file. */
 #include <stdint.h>                                     /* Import stdint.h needed by this file. */
+#include "tle_display_asm.h"
 #include "game.h"                                       /* Import game.h needed by this file. */
 
 /* Shared entry-point data for investigator tools. Read this alongside CONTRIBUTING.md.
@@ -72,8 +73,7 @@ void tle_timer_finish(const TleFeatureContext *context);
  */
 int tle_timer_finished(const TleFeatureContext *context);
 /* In-game settings modal: draft changes are isolated until Apply. */
-/* Start a structure type: these named fields travel together. */
-typedef struct { int text_size; int high_contrast; } TleDisplayDraft;
+/* TleDisplayDraft is shared with the NASM display engine. */
 
 /* Declare tle_display_begin so other code can call it with this signature. Copy saved display preferences into a fresh draft. */
 void tle_display_begin(TleDisplayDraft *draft);
