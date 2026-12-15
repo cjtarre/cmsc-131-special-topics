@@ -14,13 +14,14 @@ endstruc
 ; static storage for the 3 notebooks
 section .bss
 align 16
-s_notes: resb NotebookEntry_size * TLE_MAX_CASES
+_s_notes: resb NotebookEntry_size * TLE_MAX_CASES
 
 ; exports
 global _nb_fetch
 global _nb_load_text
 global _nb_save_text
 global _nb_clear
+global _s_notes		; test-only exports (for test fixture access to internal state)
 
 %define FETCH	_nb_fetch
 %define LOAD	_nb_load_text
@@ -46,7 +47,7 @@ FETCH:
 
 	dec		ecx				; case_id - 1 
 	imul	eax, ecx, NotebookEntry_size ; EAX = (case_id - 1) * 12
-	add		eax, s_notes	; EAX = &s_notes[case_id - 1]
+	add		eax, _s_notes	; EAX = &s_notes[case_id - 1]
 	ret
 
 .invalid:
