@@ -30,6 +30,7 @@ FEATURE_DISPLAY ?= 0
 FEATURE_TIMER ?= 0
 # Choose the feature registry and enabled investigator-tool source files.
 FEATURES = src/features/registry.c
+FEATURE_OBJECTS =
 # Select this build configuration at make time.
 ifeq ($(FEATURE_SEARCH),1)
 # Choose the feature registry and enabled investigator-tool source files.
@@ -52,6 +53,7 @@ endif
 ifeq ($(FEATURE_TIMER),1)
 # Choose the feature registry and enabled investigator-tool source files.
 FEATURES += src/features/timer.c
+FEATURE_OBJECTS += build/timer.obj
 # End this Makefile conditional.
 endif
 # Pass the four feature settings into the C preprocessor for the GUI build.
@@ -75,10 +77,14 @@ build/evidence.obj: asm/evidence.asm asm/records.inc | build
 # Assemble the real Win32 NASM object with the shared include directory.
 	$(TLE_QUIET)$(NASM) -f win32 -Iasm/ $< -o $@
 
+build/timer.obj: asm/timer.asm | build
+# Assemble timer state transitions for the 32-bit Win32 ABI.
+	$(TLE_QUIET)$(NASM) -f win32 $< -o $@
+
 # Target build/last-entry.exe: rebuild/run when its listed prerequisites require it.
-build/last-entry.exe: FORCE src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj
+build/last-entry.exe: FORCE src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj $(FEATURE_OBJECTS)
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
-	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) src/ui/main.c $(FEATURES) $(CORE) build/evidence.obj -o $@ -mwindows -luser32 -lgdi32 -lcomdlg32
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) src/ui/main.c $(FEATURES) $(CORE) build/evidence.obj $(FEATURE_OBJECTS) -o $@ -mwindows -luser32 -lgdi32 -lcomdlg32
 
 # Target build/contract_test.exe: rebuild/run when its listed prerequisites require it.
 build/contract_test.exe: tests/contract_test.c $(CORE) $(HEADERS) build/evidence.obj
@@ -158,9 +164,9 @@ check-tools: build/investigator_tools_test.exe
 	$(TLE_QUIET)./build/investigator_tools_test.exe
 
 # Target build/investigator_tools_test.exe: rebuild/run when its listed prerequisites require it.
-build/investigator_tools_test.exe: tests/investigator_tools_test.c src/features/display.c src/features/timer.c $(HEADERS) | build
+build/investigator_tools_test.exe: tests/investigator_tools_test.c src/features/display.c src/features/timer.c $(HEADERS) build/timer.obj | build
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
-	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/investigator_tools_test.c -o $@ -luser32 -lgdi32
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/investigator_tools_test.c build/timer.obj -o $@ -luser32 -lgdi32
 
 # Notebook uses real Win32 controls; confirmation/allocation outcomes are controlled.
 # These names are commands/targets, not files whose timestamps decide whether they run.
@@ -195,9 +201,9 @@ check-ui: build/ui_flow_test.exe
 	$(TLE_QUIET)./build/ui_flow_test.exe
 
 # Target build/ui_flow_test.exe: rebuild/run when its listed prerequisites require it.
-build/ui_flow_test.exe: tests/ui_flow_test.c src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj
+build/ui_flow_test.exe: tests/ui_flow_test.c src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj $(FEATURE_OBJECTS)
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
-	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) tests/ui_flow_test.c $(FEATURES) $(CORE) build/evidence.obj -o $@ -luser32 -lgdi32 -lcomdlg32
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) tests/ui_flow_test.c $(FEATURES) $(CORE) build/evidence.obj $(FEATURE_OBJECTS) -o $@ -luser32 -lgdi32 -lcomdlg32
 
 # All production stories, reveals and verdicts through either evaluator.
 # These names are commands/targets, not files whose timestamps decide whether they run.
