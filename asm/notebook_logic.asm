@@ -96,6 +96,10 @@ SAVE:
 	jz		.fail
 	mov		ebx, eax			; EVX = entry (NotebookEntry*)
 
+    ; Reject lengths whose UTF-16 byte count would overflow.
+    cmp edi, 0x7ffffffe
+    ja .fail
+
     ; needed = len + 1
 	lea		eax, [edi + 1]		; EAX = needed
 	cmp		eax, [ebx + NotebookEntry.capacity]

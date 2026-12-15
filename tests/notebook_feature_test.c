@@ -70,6 +70,20 @@ int main(void)
 {                                                       /* Open this block. */
     realloc_hook = test_realloc_hook;                   /* Install test realloc hook */
 
+    puts("\nNOTEBOOK / Allocation size boundaries");
+    CHECK(nb_save_text(1, L"Keep", 4),
+          "prepare saved note for overflow checks");
+
+    CHECK(!nb_save_text(1, L"", (size_t)0x7fffffffU) &&
+          !nb_save_text(1, L"", (size_t)0x80000000U) &&
+          !nb_save_text(1, L"", (size_t)-1),
+          "reject lengths that overflow UTF-16 allocation");
+
+    const wchar_t *saved_note = nb_load_text(1);
+    CHECK(saved_note && wcscmp(saved_note, L"Keep") == 0,
+          "rejected lengths preserve the saved note");
+    nb_clear(1);
+
     BYTE *buffer=calloc(1,4096);                        /* Allocate zeroed heap memory. */
 
     /* Choose this branch according to the condition shown below. This line also takes the shown early return. */
