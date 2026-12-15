@@ -21,8 +21,16 @@ s_notes: resb NotebookEntry_size * TLE_MAX_CASES
 ; exports
 global nb_fetch
 global nb_load_text
+global nb_save_text
+
 %define FETCH	nb_fetch
 %define LOAD	nb_load_text
+%define SAVE	nb_save_text
+
+; External CRT functions
+extern realloc
+extern free
+
 section .text
 
 FETCH:
@@ -56,4 +64,74 @@ LOAD:
 .done:
 	ret
 
+
+SAVE:
+; int nb_save_text(int case_id, const wchar_t* src_text, size_t len)
+; 	ECX = case_id
+; 	RDX = src_text
+; 	R8  = len (character count, excluding null terminator)
+; 	Returns: EAX = 1 on success, 0 on failure
+
+	push	rbx			; save 4 non-volatile registers (3 args, 1 reserve) (32 bytes)
+	push	rsi			; and return address (8 bytes)
+	push	rdi			; total = 40 bytes misaligned
+	push	r12
+
+	sub		rsp, 40		; align shadow space (40 bytes)
+
+	mov		rsi, rdx	; RSI = src_text
+	mov		rdi, r8		; RDI = len
+
+	call	FETCH		; RAX = nb_fetch(case_id)
+	test	rax, rax	; if (!entry) return 0;
+	jz		.fail
+	mov		rbx, rax	; RBX = entry (NotebookEntry*)
+
+    ; needed = len + 1
+	lea		r12, [rdi + 1]	; R12 (non-volatile!) = needed
+
+	cmp		r12, [rbx + NotebookEntry.capacity]
+	jbe		.copy
+
+	; realloc(entry->text, needed * 2)
+	mov		rcx, [rbx + NotebookEntry.text]
+	lea		rdx, [r12 * 2]
+	call	realloc
+	test	rax, rax
+	jz		.fail
+
+	mov		[rbx + NotebookEntry.text], rax
+	mov		[rbx + NotebookEntry.capacity], r12
+
+.copy:
+	mov		rcx, [rbx + NotebookEntry.text] ; dest = entry->text
+	test	rcx, rcx
+	jz		.success		; Guard against NULL buffer if len == 0
+
+	test    rdi, rdi
+	jz      .zero_len
+
+    ; memcpy(entry->text, src_text, (len + 1) * 2) -> includes null terminator!
+	mov     rdx, rsi		; src = src_text
+	lea     r8, [r12 * 2]	; bytes = (len + 1) * sizeof(wchar_t)
+	call    memcpy
+	jmp     .success
+
+.zero_len:
+	mov		word [rcx], 0	; entry->text[0] = L'\0'
+
+.success:	; return 1
+	mov		eax, 1                      
+	jmp		.cleanup
+
+.fail:		; return 0
+	xor		eax, eax                    
+
+.cleanup:
+	add		rsp, 40
+	pop		r12
+	pop		rdi
+	pop		rsi
+	pop		rbx
+	ret
 
