@@ -22,6 +22,12 @@ typedef struct {
 /* Declare or initialize the local/shared value used by the following operations. */
 static TleTimerState timer_state;
 
+extern uint64_t __cdecl tle_timer_elapsed_ms_asm(uint64_t now,
+                                                  uint64_t started_ms,
+                                                  uint64_t total_paused_ms);
+extern uint64_t __cdecl tle_timer_add_paused_ms_asm(
+    uint64_t total_paused_ms, uint64_t pause_duration_ms);
+
 
 /* timer_elapsed_ms()
  * Calculate active investigation time, excluding accumulated pauses and stopping at the saved finish time.
@@ -35,21 +41,8 @@ static uint64_t timer_elapsed_ms(void)
     /* Read a monotonic millisecond clock. */
     uint64_t now = timer_state.finished ? timer_state.stopped_ms : timer_state.paused ? timer_state.paused_at_ms : GetTickCount64();
 
-    /* Continue this comparison/logical expression; it checks values rather than assigning new ones. */
-    uint64_t elapsed = now >= timer_state.started_ms
-
-        /* Supply the next part of the surrounding declaration, call or data entry. */
-        ? now - timer_state.started_ms
-        /* Supply the next part of the surrounding declaration, call or data entry. */
-        : 0;
-
-    /* Return the computed value/object to the caller; no later line in this function runs on this path. */
-    return elapsed > timer_state.total_paused_ms
-
-        /* Supply the next part of the surrounding declaration, call or data entry. */
-        ? elapsed - timer_state.total_paused_ms
-        /* Supply the next part of the surrounding declaration, call or data entry. */
-        : 0;
+    return tle_timer_elapsed_ms_asm(now, timer_state.started_ms,
+                                    timer_state.total_paused_ms);
 }                                                       /* End timer_elapsed_ms(). */
 
 
@@ -79,15 +72,9 @@ static void timer_pause_or_resume(void)
             /* Supply the next part of the surrounding declaration, call or data entry. */
             : 0;
 
-        /* Choose the correct clock behavior for pause/finish state. */
-        if (UINT64_MAX - timer_state.total_paused_ms < pause_duration) {
-            /* Update this named field in the current structure; the right-hand side supplies the new value. */
-            timer_state.total_paused_ms = UINT64_MAX;
-        /* Finish this block/table entry and continue with the surrounding operation. */
-        } else {
-            /* Update the value or counter shown; later checks/drawing use the updated state. */
-            timer_state.total_paused_ms += pause_duration;
-        }                                               /* Close the preceding block. */
+        timer_state.total_paused_ms =
+            tle_timer_add_paused_ms_asm(timer_state.total_paused_ms,
+                                        pause_duration);
 
         /* Update this named field in the current structure; the right-hand side supplies the new value. */
         timer_state.paused_at_ms = 0;
