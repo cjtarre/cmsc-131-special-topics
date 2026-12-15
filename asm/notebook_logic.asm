@@ -22,14 +22,17 @@ s_notes: resb NotebookEntry_size * TLE_MAX_CASES
 global nb_fetch
 global nb_load_text
 global nb_save_text
+global nb_clear
 
 %define FETCH	nb_fetch
 %define LOAD	nb_load_text
 %define SAVE	nb_save_text
+%define CLEAR	nb_clear
 
 ; External CRT functions
 extern realloc
 extern free
+extern memcpy
 
 section .text
 
@@ -135,3 +138,29 @@ SAVE:
 	pop		rbx
 	ret
 
+CLEAR:
+; void nb_clear(int case_id)
+; ECX = case_id (int)
+	call	FETCH		; RAX = validated entry (or NULL)
+	test	rax, rax	; Single check: is entry valid?
+	jz		.done
+
+	mov		rcx, [rax + NotebookEntry.text] ; 1st arg for free(): entry->text
+	test	rcx, rcx	; Is entry->text != NULL?
+	jz		.done
+
+	push	rbx			; Only push/allocate stack if we actually call free()
+	sub		rsp, 32
+	mov		rbx, rax	; Save entry pointer across free()
+
+    call	free		; free(entry->text)
+
+	xor		eax, eax	; RAX = 0
+	mov		[rbx + NotebookEntry.text], rax     ; entry->text = NULL
+	mov		[rbx + NotebookEntry.capacity], rax ; entry->capacity = 0
+
+	add		rsp, 32
+	pop		rbx
+
+.done:
+	ret
