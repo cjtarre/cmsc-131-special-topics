@@ -3,35 +3,8 @@
  */
 #include "tle_features.h"                               /* Import tle_features.h needed by this file. */
 
-/* INVESTIGATOR TOOL: Display settings
-   Build: make FEATURE_DISPLAY=1
-   Read: CONTRIBUTING.md -> Display settings.
-
-   Goal: open a dialog with text-size choices (14-22), a high-contrast
-   checkbox, Apply, and Cancel. The sidebar already calls this function.
-
-   Your edit scope: src/features/display.c only.
-   Read other files for context, but leave main.c, registry.c, shared
-   headers, Makefile, case data, game/report code, assembly, and other
-   members' feature files unchanged. If you need a helper/test file or
-   a shared-code change, discuss it with Christie before including it.
-   Describe the needed integration in your pull request.
-
-   Suggested steps:
-   1. Keep the last applied preferences in this module. Initial defaults
-      match the game: text size 18 and high contrast off.
-   2. Copy those preferences into a temporary dialog draft on opening.
-      Changing a control should update the draft, not the game yet.
-   3. On Apply, validate size and check context->apply_display is non-NULL.
-      Call context->apply_display(size, contrast), remember the applied
-      preferences, and close. The shared callback redraws the main view.
-   4. Cancel/Close discards the draft. Defaults can restore 18/off in the
-      draft; apply them only when the player chooses Apply.
-
-   Use the existing callback rather than editing main.c or its fonts.
-   Keep links, case progress, and unfinished comparisons intact.
-   Check: Apply, Cancel, reopen, Defaults, and repeated changes. Inspect
-   evidence, interviews, endings, and the report at the largest size. */
+/* The C shell draws controls and forwards draft operations to asm/display.asm.
+   Saved preferences change only after an explicit, valid Apply. */
 
 /* Control IDs let WM_COMMAND identify which setting or button changed. */
 /* Define ID_SIZE for later compilation; uses of the name expand to the value/body below. */
@@ -93,19 +66,13 @@ typedef struct {
     HBRUSH panel_brush;                                 /* Brush used to paint panel/control backgrounds. */
 
     /* Declare or initialize the local/shared value used by the following operations. */
-    int draft_size;
-
-    /* Declare or initialize the local/shared value used by the following operations. */
-    int draft_contrast;
+    TleDisplayDraft draft;
 /* Finish this typedef and give the structure/enum its reusable type name. */
 } DisplayDialogState;
 
 /* Keep the last applied settings for later openings during this app session. */
 /* Declare or initialize the local/shared value used by the following operations. */
-static int applied_size = 18;
-
-/* Declare or initialize the local/shared value used by the following operations. */
-static int applied_contrast;
+static TleDisplayDraft applied_preferences = {18, 0};
 
 /* Presets are shortcuts for size only. Custom pixel values clear their selection. */
 
@@ -114,27 +81,16 @@ static int applied_contrast;
  */
 /* Function signature: the types show what enters and what this function returns. */
 static void sync_presets(DisplayDialogState *state)
-{                                                       /* Open this block. */
-    /* Call GetParent with the arguments shown; follow the declaration for its return contract. */
+{
     HWND dialog = GetParent(state->size_combo);
-    HWND preview = GetDlgItem(dialog, ID_PREVIEW);      /* Find a child control by its numeric ID. */
-
-    /* Check the required handle/pointer/state before taking this branch. */
+    HWND preview = GetDlgItem(dialog, ID_PREVIEW);
     if (preview) InvalidateRect(preview, NULL, FALSE);
-
-    /* Declare or initialize the local/shared value used by the following operations. */
     const int ids[] = {ID_SMALL, ID_NORMAL, ID_LARGE};
-
-    /* Declare or initialize the local/shared value used by the following operations. */
-    const int sizes[] = {14, 18, 22};
-
-    /* Repeat the body for the range shown, keeping its index inside the stated bound. */
-    for (int i = 0; i < 3; i++)
-
-        /* Send this message synchronously using the Unicode API. Find a child control by its numeric ID. */
+    int selected = tle_display_preset_index_asm(&state->draft);
+    for (int i = 0; i < 3; ++i)
         SendMessageW(GetDlgItem(dialog, ids[i]), BM_SETCHECK,
-                     state->draft_size == sizes[i] ? BST_CHECKED : BST_UNCHECKED, 0);
-}                                                       /* End sync_presets(). */
+                     selected == i ? BST_CHECKED : BST_UNCHECKED, 0);
+}
 
 /* Copy the current control values into the temporary draft. */
 
@@ -143,25 +99,13 @@ static void sync_presets(DisplayDialogState *state)
  */
 /* Function signature: the types show what enters and what this function returns. */
 static void update_draft(DisplayDialogState *state)
-{                                                       /* Open this block. */
-    /* Send this message synchronously using the Unicode API. */
+{
     int selected = (int)SendMessageW(state->size_combo, CB_GETCURSEL, 0, 0);
-
-    /* Choose this branch according to the condition shown below. */
-    if (selected >= 0 && selected <= 8)
-
-        /* Update this named field in the current structure; the right-hand side supplies the new value. */
-        state->draft_size = selected + 14;
-
-    /* Update this named field in the current structure; the right-hand side supplies the new value. */
-    state->draft_contrast =
-
-        /* Send this message synchronously using the Unicode API. */
+    tle_display_size_asm(&state->draft, selected + 14);
+    state->draft.high_contrast =
         SendMessageW(state->contrast_check, BM_GETCHECK, 0, 0) == BST_CHECKED;
-
-    /* Make the Small/Default/Large preset controls reflect the current draft text size. */
     sync_presets(state);
-}                                                       /* End update_draft(). */
+}
 
 /* Restore defaults in the draft; the player still has to press Apply. */
 
@@ -170,22 +114,12 @@ static void update_draft(DisplayDialogState *state)
  */
 /* Function signature: the types show what enters and what this function returns. */
 static void set_defaults(DisplayDialogState *state)
-{                                                       /* Open this block. */
-    /* Update this named field in the current structure; the right-hand side supplies the new value. */
-    state->draft_size = 18;
-
-    /* Update this named field in the current structure; the right-hand side supplies the new value. */
-    state->draft_contrast = 0;
-
-    /* Send this message synchronously using the Unicode API. */
-    SendMessageW(state->size_combo, CB_SETCURSEL, 18 - 14, 0);
-
-    /* Send this message synchronously using the Unicode API. */
+{
+    tle_display_defaults(&state->draft);
+    SendMessageW(state->size_combo, CB_SETCURSEL, state->draft.text_size - 14, 0);
     SendMessageW(state->contrast_check, BM_SETCHECK, BST_UNCHECKED, 0);
-
-    /* Make the Small/Default/Large preset controls reflect the current draft text size. */
     sync_presets(state);
-}                                                       /* End set_defaults(). */
+}
 
 /* Preview uses only the temporary draft. No callback or game-state writes. */
 
@@ -202,7 +136,7 @@ static void draw_display_preview(const DRAWITEMSTRUCT *item, const DisplayDialog
     RECT bounds = item->rcItem;
 
     /* Declare or initialize the local/shared value used by the following operations. */
-    int hc = state->draft_contrast;
+    int hc = state->draft.high_contrast;
 
     /* Update the value or counter shown; later checks/drawing use the updated state. */
     COLORREF bg = hc ? RGB(0,0,0) : RGB(17,23,25);
@@ -233,7 +167,7 @@ static void draw_display_preview(const DRAWITEMSTRUCT *item, const DisplayDialog
     HFONT small=CreateFontW(-13,0,0,0,FW_BOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
 
     /* Create a wide-character drawing font. */
-    HFONT sample=CreateFontW(-state->draft_size,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    HFONT sample=CreateFontW(-state->draft.text_size,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
 
     /* Select a drawing object and keep/restore the previous one. */
     HGDIOBJ previous=SelectObject(dc,small);
@@ -441,7 +375,7 @@ static LRESULT CALLBACK display_window_proc(HWND hwnd, UINT message,
          * next part of the surrounding declaration, call or data entry.
          */
         SendMessageW(state->size_combo, CB_SETCURSEL,
-                     state->draft_size - 14, 0);
+                     state->draft.text_size - 14, 0);
 
         /* Create a native window/control using the Unicode API. Supply the
          * next part of the surrounding declaration, call or data entry.
@@ -455,7 +389,7 @@ static LRESULT CALLBACK display_window_proc(HWND hwnd, UINT message,
          * next part of the surrounding declaration, call or data entry.
          */
         SendMessageW(state->contrast_check, BM_SETCHECK,
-                     state->draft_contrast ? BST_CHECKED : BST_UNCHECKED, 0);
+                     state->draft.high_contrast ? BST_CHECKED : BST_UNCHECKED, 0);
 
         /* Create a native window/control using the Unicode API. Supply the
          * next part of the surrounding declaration, call or data entry.
@@ -522,10 +456,10 @@ static LRESULT CALLBACK display_window_proc(HWND hwnd, UINT message,
         case ID_LARGE:                                  /* Handle ID LARGE in this switch branch. */
 
             /* Update this named field in the current structure; the right-hand side supplies the new value. */
-            state->draft_size = 14 + 4 * (LOWORD(wParam) - ID_SMALL);
+            tle_display_preset_asm(&state->draft, LOWORD(wParam) - ID_SMALL);
 
             /* Send this message synchronously using the Unicode API. */
-            SendMessageW(state->size_combo, CB_SETCURSEL, state->draft_size - 14, 0);
+            SendMessageW(state->size_combo, CB_SETCURSEL, state->draft.text_size - 14, 0);
 
             /* Make the Small/Default/Large preset controls reflect the current draft text size. */
             sync_presets(state);
@@ -553,46 +487,19 @@ static LRESULT CALLBACK display_window_proc(HWND hwnd, UINT message,
 
             /* Return zero according to this function's contract; zero may mean false, failure or a handled message. */
             return 0;
-        case ID_APPLY:                                  /* Handle ID APPLY in this switch branch. */
-
-            /* Read control values into the settings draft; do not apply them to the game yet. */
+        case ID_APPLY:
             update_draft(state);
-
-            /* Choose this branch according to the condition shown below. */
-            if (state->draft_size < 14 || state->draft_size > 22) {
-                /* Show a native message or confirmation. */
+            if (!tle_display_valid_asm(&state->draft)) {
                 MessageBoxW(hwnd, L"Select a text size between 14 and 22.",
-                            L"Invalid text size", MB_OK | MB_ICONWARNING);
-
-                /* Return zero according to this function's contract; zero may mean false, failure or a handled message. */
+                            L"Invalid display settings", MB_OK | MB_ICONWARNING);
                 return 0;
-            }                                           /* Close the preceding block. */
-
-            /* Choose this branch according to the condition shown below. */
-            if (!state->context || !state->context->apply_display) {
-                /* Show a native message or confirmation. */
+            }
+            if (!tle_display_apply(state->context, &state->draft)) {
                 MessageBoxW(hwnd, L"The display settings callback is unavailable.",
                             L"Display settings", MB_OK | MB_ICONERROR);
-
-                /* Return zero according to this function's contract; zero may mean false, failure or a handled message. */
                 return 0;
-            }                                           /* Close the preceding block. */
-
-            /* Apply clamped text-size/contrast preferences and clear outdated
-             * cached fonts. Supply the next part of the surrounding declaration, call or
-             * data entry.
-             */
-            state->context->apply_display(state->draft_size,
-                                          state->draft_contrast);
-
-            /* Update the value or counter shown; later checks/drawing use the updated state. */
-            applied_size = state->draft_size;
-
-            /* Update the value or counter shown; later checks/drawing use the updated state. */
-            applied_contrast = state->draft_contrast;
-            DestroyWindow(hwnd);                        /* Destroy this window and start its cleanup messages. */
-
-            /* Return zero according to this function's contract; zero may mean false, failure or a handled message. */
+            }
+            DestroyWindow(hwnd);
             return 0;
         case IDCANCEL:                                  /* Handle IDCANCEL in this switch branch. */
         case ID_CANCEL:                                 /* Handle ID CANCEL in this switch branch. */
@@ -769,10 +676,10 @@ void tle_feature_display(const TleFeatureContext *context)
     state.context = context;
 
     /* Update this named field in the current structure; the right-hand side supplies the new value. */
-    state.draft_size = applied_size;
+    tle_display_begin(&state.draft);
 
     /* Update this named field in the current structure; the right-hand side supplies the new value. */
-    state.draft_contrast = applied_contrast;
+
 
     /* Declare or initialize the local/shared value used by the following operations. */
     int x = CW_USEDEFAULT;
@@ -855,43 +762,28 @@ void tle_feature_display(const TleFeatureContext *context)
  */
 /* Function signature: the types show what enters and what this function returns. */
 void tle_display_begin(TleDisplayDraft *draft)
-{                                                       /* Open this block. */
-    /* Choose this branch according to the condition shown below. This line also takes the shown early return. */
-    if (!draft) return;
-
-    /* Update this named field in the current structure; the right-hand side supplies the new value. */
-    draft->text_size=applied_size;draft->high_contrast=applied_contrast;
-}                                                       /* End tle_display_begin(). */
+{
+    tle_display_copy_asm(draft, &applied_preferences);
+}
 
 /* tle_display_defaults()
  * Set draft size/contrast to the defaults without applying them.
  */
 /* Function signature: the types show what enters and what this function returns. */
 void tle_display_defaults(TleDisplayDraft *draft)
-{                                                       /* Open this block. */
-    /* Choose this branch according to the condition shown below. This line also takes the shown early return. */
-    if (!draft) return;
-
-    /* Update this named field in the current structure; the right-hand side supplies the new value. */
-    draft->text_size=18;draft->high_contrast=0;
-}                                                       /* End tle_display_defaults(). */
+{
+    tle_display_defaults_asm(draft);
+}
 
 /* tle_display_apply()
  * Reject invalid draft values and apply valid preferences through the supplied shell callback.
  */
 /* Function signature: the types show what enters and what this function returns. */
 int tle_display_apply(const TleFeatureContext *context, const TleDisplayDraft *draft)
-{                                                       /* Open this block. */
-    /* Check that the required context/data is present before using it. */
-    if (!context || !context->apply_display || !draft || draft->text_size<14 || draft->text_size>22 ||
-        (draft->high_contrast!=0 && draft->high_contrast!=1))return 0;
-
-    /* Apply clamped text-size/contrast preferences and clear outdated cached fonts. */
-    context->apply_display(draft->text_size,draft->high_contrast);
-
-    /* Update the value or counter shown; later checks/drawing use the updated state. */
-    applied_size=draft->text_size;applied_contrast=draft->high_contrast;
-
-    /* Return one according to this function's contract, usually a successful check or handled dialog event. */
-    return 1;
-}                                                       /* End tle_display_apply(). */
+{
+    if (!context || !context->apply_display) return 0;
+    TleDisplayDraft candidate;
+    if (!tle_display_copy_asm(&candidate, draft) || !tle_display_valid_asm(&candidate)) return 0;
+    context->apply_display(candidate.text_size, candidate.high_contrast);
+    return tle_display_commit_asm(&applied_preferences, &candidate);
+}

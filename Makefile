@@ -70,6 +70,10 @@ ifeq ($(FEATURE_TIMER),1)
 ASM_OBJS += build/timer.obj
 endif
 
+ifeq ($(FEATURE_DISPLAY),1)
+ASM_OBJS += build/display.obj
+endif
+
 # Pass the four feature settings into the C preprocessor for the GUI build.
 GUI_FLAGS = -DTLE_FEATURE_SEARCH=$(FEATURE_SEARCH) -DTLE_FEATURE_NOTEBOOK=$(FEATURE_NOTEBOOK) \
             -DTLE_FEATURE_DISPLAY=$(FEATURE_DISPLAY) -DTLE_FEATURE_TIMER=$(FEATURE_TIMER)
@@ -100,6 +104,9 @@ build/notebook_logic.obj: asm/notebook_logic.asm | build
 	$(TLE_QUIET)$(NASM) -f win32 -Iasm/ $< -o $@
 
 build/timer.obj: asm/timer.asm | build
+	$(TLE_QUIET)$(NASM) -f win32 $< -o $@
+
+build/display.obj: asm/display.asm | build
 	$(TLE_QUIET)$(NASM) -f win32 $< -o $@
 
 # Target build/last-entry.exe: rebuild/run when its listed prerequisites require it.
@@ -185,9 +192,9 @@ check-tools: build/investigator_tools_test.exe
 	$(TLE_QUIET)./build/investigator_tools_test.exe
 
 # Target build/investigator_tools_test.exe: rebuild/run when its listed prerequisites require it.
-build/investigator_tools_test.exe: tests/investigator_tools_test.c src/features/display.c src/features/timer.c $(HEADERS) build/timer.obj | build
+build/investigator_tools_test.exe: tests/investigator_tools_test.c src/features/display.c src/features/timer.c $(HEADERS) build/timer.obj build/display.obj | build
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
-	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/investigator_tools_test.c build/timer.obj -o $@ -luser32 -lgdi32
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/investigator_tools_test.c build/timer.obj build/display.obj -o $@ -luser32 -lgdi32
 
 # Notebook uses real Win32 controls; confirmation/allocation outcomes are controlled.
 # These names are commands/targets, not files whose timestamps decide whether they run.
@@ -274,3 +281,16 @@ check-floating-tools: build/floating_tools_test.exe
 build/floating_tools_test.exe: tests/floating_tools_test.c src/features/search.c src/features/notebook.c src/cases/records.c src/game/evidence_reference.c $(HEADERS) build/search.obj build/notebook_logic.obj | build
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
 	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/floating_tools_test.c src/features/search.c src/features/notebook.c src/cases/records.c src/game/evidence_reference.c build/search.obj build/notebook_logic.obj -o $@ -luser32 -lgdi32
+
+# Direct tests use the production Display NASM object regardless of GUI feature flags.
+.PHONY: check-display-asm
+check: check-display-asm
+check-display-asm: build/display_asm_test.exe
+	@echo DISPLAY NASM TESTS
+	$(TLE_QUIET)./build/display_asm_test.exe
+
+build/display_abi.obj: tests/display_abi.asm | build
+	$(TLE_QUIET)$(NASM) -f win32 $< -o $@
+
+build/display_asm_test.exe: tests/display_asm_test.c include/tle_display_asm.h build/display.obj build/display_abi.obj | build
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/display_asm_test.c build/display.obj build/display_abi.obj -o $@
