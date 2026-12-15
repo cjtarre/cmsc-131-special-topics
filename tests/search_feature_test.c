@@ -48,9 +48,7 @@ int main(void)
     edit_line_breaks("one\ntwo\r\nthree\rfour",normalized,sizeof(normalized));
     CHECK(strcmp(normalized,"one\r\ntwo\r\nthree\r\nfour")==0,"LF, CRLF and CR normalize without duplicate breaks");
     edit_line_breaks("\n",small,sizeof(small));CHECK(small[0]=='\0',"small buffer never stores half a CRLF pair");
-    CHECK(tle_search_match_asm("Laboratory log","LAB") &&
-          !tle_search_match_asm("Laboratory log","unknown"),
-          "NASM matcher stays case insensitive for hits and misses");
+    CHECK(find_ci("Laboratory log","LAB") && !find_ci("Laboratory log","unknown"),"keyword matching remains case insensitive");
     CHECK(ensure_class()!=0,"search window class registers");
     HWND owner=CreateWindowExA(0,"STATIC","Search test owner",WS_POPUP,0,0,1,1,NULL,NULL,GetModuleHandleA(NULL),NULL);
     SearchState st;HWND window=create_search(&st,owner);

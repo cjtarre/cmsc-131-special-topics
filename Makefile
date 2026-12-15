@@ -13,10 +13,8 @@ FEATURE_NOTEBOOK ?= 0
 FEATURE_DISPLAY ?= 0
 FEATURE_TIMER ?= 0
 FEATURES = src/features/registry.c
-SEARCH_ASM_OBJ =
 ifeq ($(FEATURE_SEARCH),1)
 FEATURES += src/features/search.c
-SEARCH_ASM_OBJ = build/search.obj
 endif
 ifeq ($(FEATURE_NOTEBOOK),1)
 FEATURES += src/features/notebook.c
@@ -40,11 +38,8 @@ build:
 build/evidence.obj: asm/evidence.asm asm/records.inc | build
 	$(NASM) -f win32 -Iasm/ $< -o $@
 
-build/search.obj: asm/search.asm | build
-	$(NASM) -f win32 $< -o $@
-
-build/last-entry.exe: FORCE src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj $(SEARCH_ASM_OBJ)
-	$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) src/ui/main.c $(FEATURES) $(CORE) build/evidence.obj $(SEARCH_ASM_OBJ) -o $@ -mwindows -luser32 -lgdi32 -lcomdlg32
+build/last-entry.exe: FORCE src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj
+	$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) src/ui/main.c $(FEATURES) $(CORE) build/evidence.obj -o $@ -mwindows -luser32 -lgdi32 -lcomdlg32
 
 build/contract_test.exe: tests/contract_test.c $(CORE) $(HEADERS) build/evidence.obj
 	$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/contract_test.c $(CORE) build/evidence.obj -o $@
@@ -93,8 +88,8 @@ clean:
 check-ui: build/ui_flow_test.exe
 	./build/ui_flow_test.exe
 
-build/ui_flow_test.exe: tests/ui_flow_test.c src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj $(SEARCH_ASM_OBJ)
-	$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) tests/ui_flow_test.c $(FEATURES) $(CORE) build/evidence.obj $(SEARCH_ASM_OBJ) -o $@ -luser32 -lgdi32 -lcomdlg32
+build/ui_flow_test.exe: tests/ui_flow_test.c src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj
+	$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) tests/ui_flow_test.c $(FEATURES) $(CORE) build/evidence.obj -o $@ -luser32 -lgdi32 -lcomdlg32
 
 # All production stories, reveals and verdicts through either evaluator.
 .PHONY: check-stories
@@ -112,5 +107,5 @@ build/case_flow_asm_test.exe: tests/case_flow_test.c $(CORE) $(HEADERS) build/ev
 check-search: build/search_feature_test.exe
 	./build/search_feature_test.exe
 
-build/search_feature_test.exe: tests/search_feature_test.c src/features/search.c src/cases/records.c src/game/evidence_reference.c $(HEADERS) build/search.obj | build
-	$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/search_feature_test.c src/cases/records.c src/game/evidence_reference.c build/search.obj -o $@ -luser32 -lgdi32
+build/search_feature_test.exe: tests/search_feature_test.c src/features/search.c src/cases/records.c src/game/evidence_reference.c $(HEADERS) | build
+	$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/search_feature_test.c src/cases/records.c src/game/evidence_reference.c -o $@ -luser32 -lgdi32
