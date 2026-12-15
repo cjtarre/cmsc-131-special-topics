@@ -35,6 +35,10 @@
 #include <stdio.h>
 #include <string.h>
 
+/* NASM implementation in asm/search.asm. Returns 1 on a case-insensitive
+   ASCII substring match and 0 otherwise; an empty needle always matches. */
+int32_t TLE_CDECL tle_search_match_asm(const char *haystack, const char *needle);
+
 #define SEARCH_W 660
 #define SEARCH_H 516
 #define MARGIN 14
@@ -88,31 +92,6 @@ static const char *kind_name(int32_t kind)
     case TLE_IDENTITY: return "Identity";
     default: return "Unknown";
     }
-}
-
-static char ascii_lower(char c)
-{
-    return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
-}
-
-/* Case-insensitive ASCII substring search; an empty needle matches at the
-   start so an empty query shows every clue. */
-static const char *find_ci(const char *haystack, const char *needle)
-{
-    size_t n = strlen(needle);
-    if (n == 0) {
-        return haystack;
-    }
-    for (const char *h = haystack; *h; ++h) {
-        size_t i = 0;
-        while (i < n && h[i] && ascii_lower(h[i]) == ascii_lower(needle[i])) {
-            ++i;
-        }
-        if (i == n) {
-            return h;
-        }
-    }
-    return NULL;
 }
 
 /* Standard Win32 EDIT controls need CRLF for hard line breaks. Preserve
@@ -185,7 +164,7 @@ static void show_selected(SearchState *st)
     char msg[96];
     if (st->query_text[0]) {
         snprintf(msg, sizeof(msg), "Keyword found in %s - reading %s record.",
-                 find_ci(card->title, st->query_text) ? "title" : "clue text",
+                 tle_search_match_asm(card->title, st->query_text) ? "title" : "clue text",
                  kind_name(card->record.kind));
     } else {
         snprintf(msg, sizeof(msg), "Reading the selected %s record.",
@@ -211,8 +190,8 @@ static void refresh_results(SearchState *st)
         if (st->kind_filter != 0 && card->record.kind != st->kind_filter) {
             continue;
         }
-        if (!find_ci(card->title, st->query_text) &&
-            !find_ci(card->text, st->query_text)) {
+        if (!tle_search_match_asm(card->title, st->query_text) &&
+            !tle_search_match_asm(card->text, st->query_text)) {
             continue;
         }
         LRESULT index = SendMessageA(st->list, LB_ADDSTRING, 0, (LPARAM)card->title);
