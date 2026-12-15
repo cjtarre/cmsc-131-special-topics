@@ -75,10 +75,15 @@ build/evidence.obj: asm/evidence.asm asm/records.inc | build
 # Assemble the real Win32 NASM object with the shared include directory.
 	$(TLE_QUIET)$(NASM) -f win32 -Iasm/ $< -o $@
 
+# Target build/notebook_logic.obj: rebuild/run when its listed prerequisites require it.
+build/notebook_logic.obj: asm/notebook_logic.asm | build
+# Assemble the notebook logic NASM object.
+	$(TLE_QUIET)$(NASM) -f win32 -Iasm/ $< -o $@
+
 # Target build/last-entry.exe: rebuild/run when its listed prerequisites require it.
-build/last-entry.exe: FORCE src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj
+build/last-entry.exe: FORCE src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj $(if $(filter 1,$(FEATURE_NOTEBOOK)),build/notebook_logic.obj)
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
-	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) src/ui/main.c $(FEATURES) $(CORE) build/evidence.obj -o $@ -mwindows -luser32 -lgdi32 -lcomdlg32
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) src/ui/main.c $(FEATURES) $(CORE) build/evidence.obj $(if $(filter 1,$(FEATURE_NOTEBOOK)),build/notebook_logic.obj) -o $@ -mwindows -luser32 -lgdi32 -lcomdlg32
 
 # Target build/contract_test.exe: rebuild/run when its listed prerequisites require it.
 build/contract_test.exe: tests/contract_test.c $(CORE) $(HEADERS) build/evidence.obj
@@ -174,9 +179,9 @@ check-notebook: build/notebook_feature_test.exe
 	$(TLE_QUIET)./build/notebook_feature_test.exe
 
 # Target build/notebook_feature_test.exe: rebuild/run when its listed prerequisites require it.
-build/notebook_feature_test.exe: tests/notebook_feature_test.c src/features/notebook.c $(HEADERS) | build
+build/notebook_feature_test.exe: tests/notebook_feature_test.c $(HEADERS) build/notebook_logic.obj | build
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
-	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/notebook_feature_test.c -o $@ -luser32 -lgdi32
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/notebook_feature_test.c build/notebook_logic.obj -o $@ -luser32 -lgdi32
 
 # Target FORCE: rebuild/run when its listed prerequisites require it.
 FORCE:
@@ -194,9 +199,9 @@ check-ui: build/ui_flow_test.exe
 	$(TLE_QUIET)./build/ui_flow_test.exe
 
 # Target build/ui_flow_test.exe: rebuild/run when its listed prerequisites require it.
-build/ui_flow_test.exe: tests/ui_flow_test.c src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj
+build/ui_flow_test.exe: tests/ui_flow_test.c src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) build/evidence.obj $(if $(filter 1,$(FEATURE_NOTEBOOK)),build/notebook_logic.obj)
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
-	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) tests/ui_flow_test.c $(FEATURES) $(CORE) build/evidence.obj -o $@ -luser32 -lgdi32 -lcomdlg32
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(GUI_FLAGS) $(CFLAGS) tests/ui_flow_test.c $(FEATURES) $(CORE) build/evidence.obj $(if $(filter 1,$(FEATURE_NOTEBOOK)),build/notebook_logic.obj) -o $@ -luser32 -lgdi32 -lcomdlg32
 
 # All production stories, reveals and verdicts through either evaluator.
 # These names are commands/targets, not files whose timestamps decide whether they run.
@@ -243,6 +248,6 @@ check-floating-tools: build/floating_tools_test.exe
 	$(TLE_QUIET)./build/floating_tools_test.exe
 
 # Target build/floating_tools_test.exe: rebuild/run when its listed prerequisites require it.
-build/floating_tools_test.exe: tests/floating_tools_test.c src/features/search.c src/features/notebook.c src/cases/records.c src/game/evidence_reference.c $(HEADERS) | build
+build/floating_tools_test.exe: tests/floating_tools_test.c src/features/search.c src/features/notebook.c src/cases/records.c src/game/evidence_reference.c $(HEADERS) build/notebook_logic.obj | build
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
-	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/floating_tools_test.c src/features/search.c src/features/notebook.c src/cases/records.c src/game/evidence_reference.c -o $@ -luser32 -lgdi32
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/floating_tools_test.c src/features/search.c src/features/notebook.c src/cases/records.c src/game/evidence_reference.c build/notebook_logic.obj -o $@ -luser32 -lgdi32
