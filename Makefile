@@ -62,6 +62,10 @@ ifeq ($(FEATURE_SEARCH),1)
 ASM_OBJS += build/search.obj
 # End this Makefile conditional.
 endif
+ifeq ($(FEATURE_NOTEBOOK),1)
+ASM_OBJS += build/notebook_logic.obj
+endif
+
 # Pass the four feature settings into the C preprocessor for the GUI build.
 GUI_FLAGS = -DTLE_FEATURE_SEARCH=$(FEATURE_SEARCH) -DTLE_FEATURE_NOTEBOOK=$(FEATURE_NOTEBOOK) \
             -DTLE_FEATURE_DISPLAY=$(FEATURE_DISPLAY) -DTLE_FEATURE_TIMER=$(FEATURE_TIMER)
@@ -86,6 +90,9 @@ build/evidence.obj: asm/evidence.asm asm/records.inc | build
 # Target build/search.obj: rebuild/run when its listed prerequisites require it.
 build/search.obj: asm/search.asm | build
 # Assemble the real Win32 NASM object with the shared include directory.
+	$(TLE_QUIET)$(NASM) -f win32 -Iasm/ $< -o $@
+
+build/notebook_logic.obj: asm/notebook_logic.asm | build
 	$(TLE_QUIET)$(NASM) -f win32 -Iasm/ $< -o $@
 
 # Target build/last-entry.exe: rebuild/run when its listed prerequisites require it.
@@ -187,9 +194,9 @@ check-notebook: build/notebook_feature_test.exe
 	$(TLE_QUIET)./build/notebook_feature_test.exe
 
 # Target build/notebook_feature_test.exe: rebuild/run when its listed prerequisites require it.
-build/notebook_feature_test.exe: tests/notebook_feature_test.c src/features/notebook.c $(HEADERS) | build
+build/notebook_feature_test.exe: tests/notebook_feature_test.c src/features/notebook.c $(HEADERS) build/notebook_logic.obj | build
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
-	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/notebook_feature_test.c -o $@ -luser32 -lgdi32
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/notebook_feature_test.c build/notebook_logic.obj -o $@ -luser32 -lgdi32
 
 # Target FORCE: rebuild/run when its listed prerequisites require it.
 FORCE:
@@ -257,6 +264,6 @@ check-floating-tools: build/floating_tools_test.exe
 	$(TLE_QUIET)./build/floating_tools_test.exe
 
 # Target build/floating_tools_test.exe: rebuild/run when its listed prerequisites require it.
-build/floating_tools_test.exe: tests/floating_tools_test.c src/features/search.c src/features/notebook.c src/cases/records.c src/game/evidence_reference.c $(HEADERS) build/search.obj | build
+build/floating_tools_test.exe: tests/floating_tools_test.c src/features/search.c src/features/notebook.c src/cases/records.c src/game/evidence_reference.c $(HEADERS) build/search.obj build/notebook_logic.obj | build
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
-	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/floating_tools_test.c src/features/search.c src/features/notebook.c src/cases/records.c src/game/evidence_reference.c build/search.obj -o $@ -luser32 -lgdi32
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/floating_tools_test.c src/features/search.c src/features/notebook.c src/cases/records.c src/game/evidence_reference.c build/search.obj build/notebook_logic.obj -o $@ -luser32 -lgdi32

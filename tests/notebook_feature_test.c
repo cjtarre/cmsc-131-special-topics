@@ -5,8 +5,24 @@
 #include <stdlib.h>                                     /* Import stdlib.h needed by this file. */
 #include <string.h>                                     /* Import string.h needed by this file. */
 
+/* Assembly-internal symbols exposed for testing */
+typedef struct {
+    int case_id;
+    wchar_t *text;
+    size_t capacity;
+} NotebookEntry;
+
+extern NotebookEntry s_notes[3];
+extern NotebookEntry *nb_fetch(int case_id);
+
 /* Declare or initialize the local/shared value used by the following operations. */
 static int answer=IDNO,prompts,closed,fail_allocation,actually_destroy;
+
+/* Test hook for allocation failure simulation */
+extern void* (*realloc_hook)(void*, size_t);
+static void* test_realloc_hook(void* ptr, size_t size) {
+    return fail_allocation ? NULL : realloc(ptr, size);
+}
 
 /* test_message()
  * Count the confirmation prompt and return the controlled test answer.
@@ -28,31 +44,17 @@ static BOOL WINAPI test_destroy(HWND window)
     closed++;return actually_destroy?DestroyWindow(window):TRUE;
 }                                                       /* End test_destroy(). */
 
-/* test_resize()
- * Simulate allocation failure when requested, otherwise forward to realloc.
- */
-/* Function signature: the types show what enters and what this function returns. */
-static void *test_resize(void *pointer,size_t size)
-{                                                       /* Open this block. */
-    /* Return the computed value/object to the caller; no later line in this function runs on this path. */
-    return fail_allocation?NULL:realloc(pointer,size);
-}                                                       /* End test_resize(). */
-
 /* Replace this call inside the test so time, confirmations or failures can be controlled. */
 #define MessageBoxW test_message
 
 /* Replace this call inside the test so time, confirmations or failures can be controlled. */
 #define DestroyWindow test_destroy
 
-/* Replace this call inside the test so time, confirmations or failures can be controlled. */
-#define realloc test_resize
 #include "../src/features/notebook.c"                   /* Import ../src/features/notebook.c needed by this file. */
 /* Remove this temporary macro replacement before later code is compiled. */
 #undef MessageBoxW
 /* Remove this temporary macro replacement before later code is compiled. */
 #undef DestroyWindow
-/* Remove this temporary macro replacement before later code is compiled. */
-#undef realloc
 
 /* Declare or initialize the local/shared value used by the following operations. */
 static int failures;
@@ -66,6 +68,22 @@ static int failures;
 /* Function signature: the types show what enters and what this function returns. */
 int main(void)
 {                                                       /* Open this block. */
+    realloc_hook = test_realloc_hook;                   /* Install test realloc hook */
+
+    puts("\nNOTEBOOK / Allocation size boundaries");
+    CHECK(nb_save_text(1, L"Keep", 4),
+          "prepare saved note for overflow checks");
+
+    CHECK(!nb_save_text(1, L"", (size_t)0x7fffffffU) &&
+          !nb_save_text(1, L"", (size_t)0x80000000U) &&
+          !nb_save_text(1, L"", (size_t)-1),
+          "reject lengths that overflow UTF-16 allocation");
+
+    const wchar_t *saved_note = nb_load_text(1);
+    CHECK(saved_note && wcscmp(saved_note, L"Keep") == 0,
+          "rejected lengths preserve the saved note");
+    nb_clear(1);
+
     BYTE *buffer=calloc(1,4096);                        /* Allocate zeroed heap memory. */
 
     /* Choose this branch according to the condition shown below. This line also takes the shown early return. */
