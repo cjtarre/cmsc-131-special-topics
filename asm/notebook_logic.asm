@@ -50,7 +50,7 @@ FETCH:
 	cmp		ecx, TLE_MAX_CASES
 	jg		.invalid
 
-	dec		ecx				; case_id - 1 
+	dec		ecx				; case_id - 1
 	imul	eax, ecx, NotebookEntry_size ; EAX = (case_id - 1) * 12
 	add		eax, _s_notes	; EAX = &s_notes[case_id - 1]
 	ret
@@ -84,7 +84,7 @@ SAVE:
 
 	push	ebx			; save 3 non-volatile registers
 	push	esi			; args are now at [esp + 16], [esp + 20], [esp + 24]
-	push	edi	
+	push	edi
 
 	mov		esi, [esp + 20] 	; ESI = src_text
 	mov		edi, [esp + 24]		; EDI = len
@@ -141,11 +141,11 @@ SAVE:
 	mov		word [ecx], 0	; entry->text[0] = L'\0'
 
 .success:	; return 1
-	mov		eax, 1                      
+	mov		eax, 1
 	jmp		.cleanup
 
 .fail:		; return 0
-	xor		eax, eax                    
+	xor		eax, eax
 
 .cleanup:
 	pop		edi

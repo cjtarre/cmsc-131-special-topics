@@ -66,6 +66,10 @@ ifeq ($(FEATURE_NOTEBOOK),1)
 ASM_OBJS += build/notebook_logic.obj
 endif
 
+ifeq ($(FEATURE_TIMER),1)
+ASM_OBJS += build/timer.obj
+endif
+
 # Pass the four feature settings into the C preprocessor for the GUI build.
 GUI_FLAGS = -DTLE_FEATURE_SEARCH=$(FEATURE_SEARCH) -DTLE_FEATURE_NOTEBOOK=$(FEATURE_NOTEBOOK) \
             -DTLE_FEATURE_DISPLAY=$(FEATURE_DISPLAY) -DTLE_FEATURE_TIMER=$(FEATURE_TIMER)
@@ -94,6 +98,9 @@ build/search.obj: asm/search.asm | build
 
 build/notebook_logic.obj: asm/notebook_logic.asm | build
 	$(TLE_QUIET)$(NASM) -f win32 -Iasm/ $< -o $@
+
+build/timer.obj: asm/timer.asm | build
+	$(TLE_QUIET)$(NASM) -f win32 $< -o $@
 
 # Target build/last-entry.exe: rebuild/run when its listed prerequisites require it.
 build/last-entry.exe: FORCE src/ui/main.c $(FEATURES) $(CORE) $(HEADERS) $(ASM_OBJS)
@@ -178,9 +185,9 @@ check-tools: build/investigator_tools_test.exe
 	$(TLE_QUIET)./build/investigator_tools_test.exe
 
 # Target build/investigator_tools_test.exe: rebuild/run when its listed prerequisites require it.
-build/investigator_tools_test.exe: tests/investigator_tools_test.c src/features/display.c src/features/timer.c $(HEADERS) | build
+build/investigator_tools_test.exe: tests/investigator_tools_test.c src/features/display.c src/features/timer.c $(HEADERS) build/timer.obj | build
 # Compile/link this native 32-bit Windows target with the listed sources and libraries.
-	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/investigator_tools_test.c -o $@ -luser32 -lgdi32
+	$(TLE_QUIET)$(CC) -m32 $(CPPFLAGS) $(CFLAGS) tests/investigator_tools_test.c build/timer.obj -o $@ -luser32 -lgdi32
 
 # Notebook uses real Win32 controls; confirmation/allocation outcomes are controlled.
 # These names are commands/targets, not files whose timestamps decide whether they run.
