@@ -20,7 +20,9 @@ s_notes: resb NotebookEntry_size * TLE_MAX_CASES
 
 ; exports
 global nb_fetch
+global nb_load_text
 %define FETCH	nb_fetch
+%define LOAD	nb_load_text
 section .text
 
 FETCH:
@@ -40,6 +42,18 @@ FETCH:
 
 .invalid:
 	xor     rax, rax
+	ret
+
+
+LOAD:
+; const wchar_t* nb_load_text(int case_id)
+; 	ECX = case_id (int)
+;	Returns: RAX = entry->text (or NULL if empty/invalid)
+	call	FETCH		; RAX = nb_fetch(case_id)
+	test	rax, rax	; Is entry == NULL?
+	jz		.done		; If NULL, keep L"" in RDX
+	mov     rax, [rax + NotebookEntry.text] ;  Return entry->text (or NULL)
+.done:
 	ret
 
 
